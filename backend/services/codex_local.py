@@ -35,7 +35,9 @@ async def _exchange(reader, writer, cwd: str, instructions: str, prompt: str) ->
             # Never service approvals, tools, credential refresh or other server requests.
             raise CodexError("Codex requested an unsupported action. Request stopped.")
         if "error" in message or message.get("method") == "error":
-            raise CodexError("Codex rejected the request. Check CLI support, policy and usage limits.")
+            raise CodexError(
+                "Codex rejected the request. Check CLI support, policy and usage limits."
+            )
         return message
 
     async def rpc(number, method, params):
@@ -119,4 +121,6 @@ async def generate(instructions: str, prompt: str) -> str:
     except TimeoutError:
         raise CodexError("Codex timed out after 120 seconds.") from None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, NotImplementedError):
-        raise CodexError("Cannot communicate with Codex. Check CLI version and local permissions.") from None
+        raise CodexError(
+            "Cannot communicate with Codex. Check CLI version and local permissions."
+        ) from None
