@@ -252,6 +252,22 @@ def list_documents_endpoint(vault_id: int) -> list[dict]:
     return list_documents(vault_id)
 
 
+def _legacy_filename(document: dict) -> str | None:
+    """Name for matching chunks indexed before they stored a document id.
+
+    Only safe when this document must own every chunk with that name.
+    """
+
+    if document["status"] != "ready":
+        return None
+    same_name = [
+        item
+        for item in list_documents(int(document["vault_id"]))
+        if item["filename"] == document["filename"]
+    ]
+    return document["filename"] if len(same_name) == 1 else None
+
+
 @router.get(
     "/vaults/{vault_id}/documents/{document_id}/content",
     response_model=DocumentContentRead,
@@ -268,7 +284,7 @@ async def get_document_content(vault_id: int, document_id: int) -> dict:
             vector_store.get_chunks_by_document_id,
             vault_id,
             document_id,
-            legacy_filename=document["filename"],
+            legacy_filename=_legacy_filename(document),
         )
         chunks = [
             {
@@ -319,7 +335,7 @@ async def delete_document_endpoint(vault_id: int, document_id: int) -> Response:
         vector_store.delete_by_document_id,
         vault_id,
         document_id,
-        legacy_filename=document["filename"],
+        legacy_filename=_legacy_filename(document),
     )
     logger.info(
         "document_chunks_deleted document_id=%s vault_id=%s chunks=%s",

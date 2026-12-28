@@ -72,7 +72,7 @@ At query time:
 final_score = 0.4 × bm25_norm + 0.6 × vector_similarity
 ```
 
-Chat uses the top five chunks. Artifact and audio-script generation use a broader top-20 retrieval.
+Chat uses the top 12 chunks. Artifact and audio-script generation use a broader top-50 retrieval.
 
 ## Grounding boundary
 

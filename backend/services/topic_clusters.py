@@ -138,6 +138,7 @@ def cluster_palace_topics(
             key=lambda chunk: (
                 str(chunk["metadata"].get("filename", "")).casefold(),
                 int(chunk["metadata"].get("page_num", 0)),
+                int(chunk["metadata"].get("chunk_index", 0)),
                 str(chunk["id"]),
             )
         )
@@ -153,7 +154,7 @@ def cluster_palace_topics(
 def _split_oversized_clusters(matrix: np.ndarray, labels: np.ndarray) -> np.ndarray:
     """Prevent broad rooms from swallowing several distinct subtopics."""
 
-    max_chunks = max(2, int(os.getenv("PALACE_MAX_CHUNKS_PER_ROOM", "5")))
+    max_chunks = max(2, int(os.getenv("PALACE_MAX_CHUNKS_PER_ROOM", "12")))
     next_label = 0
     refined = np.empty(len(labels), dtype=int)
     for original in sorted(set(int(label) for label in labels)):

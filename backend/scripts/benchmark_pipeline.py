@@ -46,7 +46,11 @@ def main() -> None:
     embedder, model_load_ms = elapsed_ms(get_embedder)
     embedded, embedding_ms = elapsed_ms(embedder.embed_chunks, chunks)
 
-    with tempfile.TemporaryDirectory(prefix="memory-palace-benchmark-") as directory:
+    with tempfile.TemporaryDirectory(
+        # Chroma keeps its files open, which Windows refuses to delete.
+        prefix="memory-palace-benchmark-",
+        ignore_cleanup_errors=True,
+    ) as directory:
         store = VectorStore(directory)
         _count, upsert_ms = elapsed_ms(store.upsert, "benchmark", embedded)
         retriever = HybridRetriever(embedder=embedder, vector_store=store)
@@ -60,7 +64,7 @@ def main() -> None:
                 retriever.retrieve,
                 "benchmark",
                 question,
-                top_k=5,
+                top_k=12,
             )
             query_times.append(duration)
 

@@ -165,7 +165,7 @@ async def chat_with_vault(vault_id: int, payload: ChatRequest) -> dict:
             retriever.retrieve,
             vault_id,
             payload.query,
-            top_k=5,
+            top_k=12,
         )
         llm = get_llm_service() if chunks else None
         session_id = _open_session(vault_id, payload)
@@ -352,7 +352,7 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
         retriever.retrieve,
         vault_id,
         payload.query,
-        top_k=5,
+        top_k=12,
     )
     try:
         llm = get_llm_service() if chunks else None

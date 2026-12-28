@@ -28,7 +28,7 @@ async def collect_ragas_rows(
     vault_id: int | str,
     retriever: HybridRetriever,
     llm: GeminiService,
-    top_k: int = 5,
+    top_k: int = 12,
 ) -> tuple[dict[str, list], float]:
     """Retrieve contexts and generate answers in RAGAS Dataset format."""
 
@@ -64,7 +64,7 @@ def retrieval_hit_rate(
     *,
     vault_id: int | str,
     retriever: HybridRetriever,
-    top_k: int = 5,
+    top_k: int = 12,
 ) -> float:
     hits = 0
     for item in items:

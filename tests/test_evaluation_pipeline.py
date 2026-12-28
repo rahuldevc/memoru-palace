@@ -18,7 +18,7 @@ ITEMS = [
 
 class FakeRetriever:
     def retrieve(self, vault_id, question, *, top_k):
-        assert vault_id == "eval" and question and top_k == 5
+        assert vault_id == "eval" and question and top_k == 12
         return [
             {
                 "text": "ACID stands for atomicity, consistency, isolation, and durability.",

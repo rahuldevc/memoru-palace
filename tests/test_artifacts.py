@@ -31,7 +31,7 @@ class FakeRetriever:
     def retrieve(self, vault_id, query, *, top_k):
         assert vault_id == 1
         assert query
-        assert top_k == 20
+        assert top_k == 50
         return CHUNKS
 
 

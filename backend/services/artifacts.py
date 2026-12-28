@@ -77,7 +77,7 @@ class ArtifactGenerator:
             self.retriever.retrieve,
             vault_id,
             ARTIFACT_QUERIES[artifact_type],
-            top_k=20,
+            top_k=50,
         )
         if not chunks:
             raise ArtifactGenerationError("Add at least one ready source before generating")

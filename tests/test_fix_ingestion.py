@@ -205,3 +205,15 @@ def test_locked_audio_file_does_not_fail_palace_deletion(vault_id, tmp_path, mon
 
     assert response.status_code == 204
     assert not files[1].exists()
+
+
+def test_legacy_chunk_match_needs_a_ready_document_with_a_unique_name(monkeypatch):
+    from routers import ingestion
+
+    ready = {"vault_id": 1, "filename": "notes.pdf", "status": "ready"}
+    failed = {**ready, "status": "error"}
+    monkeypatch.setattr(ingestion, "list_documents", lambda vault_id: [ready])
+    assert ingestion._legacy_filename(ready) == "notes.pdf"
+    assert ingestion._legacy_filename(failed) is None
+    monkeypatch.setattr(ingestion, "list_documents", lambda vault_id: [ready, failed])
+    assert ingestion._legacy_filename(ready) is None

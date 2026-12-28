@@ -67,6 +67,7 @@ def ordered_chunks(chunks: list[dict]) -> list[dict]:
             str((chunk.get("metadata") or {}).get("filename", "")).casefold(),
             int((chunk.get("metadata") or {}).get("page_num", 0)),
             float((chunk.get("metadata") or {}).get("start_time", 0.0)),
+            int((chunk.get("metadata") or {}).get("chunk_index", 0)),
         ),
     )
     unique: list[dict] = []
