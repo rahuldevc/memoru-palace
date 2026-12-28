@@ -4,11 +4,11 @@ import {
   Html,
   PointerLockControls,
   Sparkles,
-  Text,
+  Text as DreiText,
   useKeyboardControls,
 } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import {
   AdditiveBlending,
   BackSide,
@@ -75,6 +75,19 @@ const COLUMN_SEGMENTS = 32;
 const ROOM_ACCENTS = ["#c89b72", "#d4af37", "#b97859", "#9b8069", "#b58a56", "#a76c55"];
 const BOOK_COLORS = ["#7a4e35", "#a07050", "#6b4a3a", "#b08060", "#8a6650", "#5c3d2a", "#c4956a"];
 const BOOK_SPINE_COLORS = ["#8d6047", "#b1805b", "#75594b", "#c0956c", "#96705a", "#6e4a33", "#a67c5a"];
+
+/**
+ * drei's Text suspends until its font data is fetched, which never settles when
+ * the font CDN is unreachable. Its own boundary means only the label goes
+ * missing, not the whole palace.
+ */
+function Text(props: ComponentProps<typeof DreiText>) {
+  return (
+    <Suspense fallback={null}>
+      <DreiText {...props} />
+    </Suspense>
+  );
+}
 
 function roomAccent(room: PalaceRoom) {
   return ROOM_ACCENTS[Math.abs(room.cluster_id) % ROOM_ACCENTS.length];
@@ -170,7 +183,8 @@ function buildCollisionBoxes(rooms: PalaceRoom[]): WallBox[] {
 
   // Back wall
   if (!endRoom) {
-    boxes.push({ minX: -12.5, maxX: 12.5, minZ: back - 0.4, maxZ: back + 0.3 });
+    // Stands off past the archive shelves, which reach 0.9 out from the wall.
+    boxes.push({ minX: -12.5, maxX: 12.5, minZ: back - 0.4, maxZ: back + 0.65 });
   } else {
     boxes.push({ minX: -12.5, maxX: -3.6, minZ: back - 0.4, maxZ: back + 0.3 });
     boxes.push({ minX: 3.6, maxX: 12.5, minZ: back - 0.4, maxZ: back + 0.3 });
@@ -221,12 +235,12 @@ function buildCollisionBoxes(rooms: PalaceRoom[]): WallBox[] {
     pushWall(6, -5, 6, 5);
     // Bookshelves and source stands receive a compact collision margin. The
     // centre stays completely open for the memory cue and board interaction.
-    pushFurniture(-5.55, 2.55, 0.9, 3.9);
-    pushFurniture(5.55, 2.55, 0.9, 3.9);
-    for (const row of [0, 1]) {
-      pushFurniture(-4.3, -1.4 + row * 2.5, 1.3, 1.3);
-      pushFurniture(4.3, -1.4 + row * 2.5, 1.3, 1.3);
-    }
+    pushFurniture(-5.55, 0.2, 0.9, 7.6);
+    pushFurniture(5.55, 0.2, 0.9, 7.6);
+    // One per drawn plinth, in the same slots SourcePlinth uses.
+    room.sources.slice(0, 4).forEach((_, index) => {
+      pushFurniture(index % 2 === 0 ? -4.3 : 4.3, -1.4 + Math.floor(index / 2) * 2.5, 1.3, 1.3);
+    });
     // NOTE: front wall segments are intentionally omitted.
     // The gallery wall opening is the only collision boundary at the entrance.
     // This lets players walk through the archway while side/back walls still
@@ -373,13 +387,54 @@ export function PalaceWorld({
         minPolarAngle={Math.PI / 2 - PALACE_MAX_LOOK_PITCH}
         maxPolarAngle={Math.PI / 2 + PALACE_MAX_LOOK_PITCH}
       />
+      {/* Must stay after PointerLockControls: its effect has to run second. */}
+      <PointerLockSync controlsRef={pointerLockRef} enabled={!focusRoom && !returnToGallery && !resetCamera} />
     </>
   );
+}
+
+/**
+ * Patches two behaviours of drei's PointerLockControls.
+ *
+ * It aims every ray at the screen centre even while the cursor is free, so hover
+ * and click ignored the mouse. And it misses a lock taken while it was disabled
+ * (a scripted camera move), which left mouse-look dead.
+ */
+function PointerLockSync({ controlsRef, enabled }: { controlsRef: { current: any }; enabled: boolean }) {
+  const setEvents = useThree((state) => state.setEvents);
+
+  useEffect(() => {
+    setEvents({
+      compute(event, state) {
+        const locked = Boolean(document.pointerLockElement);
+        const x = locked ? state.size.width / 2 : event.offsetX;
+        const y = locked ? state.size.height / 2 : event.offsetY;
+        state.pointer.set((x / state.size.width) * 2 - 1, -(y / state.size.height) * 2 + 1);
+        state.raycaster.setFromCamera(state.pointer, state.camera);
+      },
+    });
+    const lock = controlsRef.current;
+    if (enabled && lock) lock.isLocked = document.pointerLockElement === lock.domElement;
+  }, [controlsRef, enabled, setEvents]);
+
+  return null;
 }
 
 /* ========================================================================
    PLAYER — with wall collision & horizon lock
    ======================================================================== */
+
+/** What the keyboard reads as while the visitor is typing or a dialog is open. */
+const NO_KEYS: Record<Movement, boolean> = { forward: false, back: false, left: false, right: false, sprint: false };
+
+function isTyping() {
+  if (document.pointerLockElement) return false;
+  const focused = document.activeElement;
+  return focused instanceof HTMLInputElement
+    || focused instanceof HTMLTextAreaElement
+    || focused instanceof HTMLSelectElement
+    || document.body.classList.contains("modal-open");
+}
 
 function Player({
   rooms,
@@ -422,6 +477,8 @@ function Player({
   const resetComplete = useRef(onResetComplete);
 
   const wallBoxes = useMemo(() => buildCollisionBoxes(rooms), [rooms]);
+  // Deep palaces run past -38, so the safety bound follows the last room.
+  const minZ = useMemo(() => Math.min(-38, ...rooms.map((room) => room.position.z - 12)), [rooms]);
 
   useEffect(() => {
     complete.current = onFocusComplete;
@@ -555,7 +612,7 @@ function Player({
     camera.rotation.set(rotation.x, rotation.y, 0, "YXZ");
     camera.up.set(0, 1, 0);
 
-    const keys = getKeys();
+    const keys = isTyping() ? NO_KEYS : getKeys();
     const speed = (walkSpeed === "slow" ? 2.8 : keys.sprint ? 9.2 : 5.4) * Math.min(delta, 0.05);
     camera.getWorldDirection(forward.current);
     forward.current.y = 0;
@@ -603,7 +660,7 @@ function Player({
 
     // Hard safety bounds
     camera.position.x = Math.max(-38, Math.min(38, camera.position.x));
-    camera.position.z = Math.max(-38, Math.min(38, camera.position.z));
+    camera.position.z = Math.max(minZ, Math.min(38, camera.position.z));
 
     // ── Head bob ──
     // A first-person camera that glides at a perfectly fixed height reads as a
@@ -1281,8 +1338,8 @@ function FrontWall({ z }: { z: number }) {
       {/* Gilded Door Handles / Knockers */}
       {[-0.45, 0.45].map((hx) => (
         <group key={`door-handle-${hx}`} position={[hx, 3.2, z - 0.09]}>
-          <mesh>
-            <cylinderGeometry args={[0.06, 0.08, 0.06, 16]} rotation-x={Math.PI / 2} />
+          <mesh rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.06, 0.08, 0.06, 16]} />
             <meshStandardMaterial color="#d4af37" roughness={0.22} metalness={0.85} />
           </mesh>
           <mesh position={[0, -0.15, 0.04]}>
@@ -1634,8 +1691,8 @@ function BackWall({ z, hasEndRoom }: { z: number; hasEndRoom: boolean }) {
             ))}
             {/* Ladder rungs */}
             {Array.from({ length: 14 }).map((_, ri) => (
-              <mesh key={`rung-${ri}`} position={[0, -3.7 + ri * 0.56, 0]}>
-                <cylinderGeometry args={[0.016, 0.016, 0.64, 10]} rotation-z={Math.PI / 2} />
+              <mesh key={`rung-${ri}`} position={[0, -3.7 + ri * 0.56, 0]} rotation-z={Math.PI / 2}>
+                <cylinderGeometry args={[0.016, 0.016, 0.64, 10]} />
                 <meshStandardMaterial color="#d4af37" roughness={0.2} metalness={0.85} />
               </mesh>
             ))}
@@ -2224,7 +2281,7 @@ function TopicRoom({
       />
       {room.sources.slice(0, 4).map((source, index) => (
         <SourcePlinth
-          key={`${source.filename}-${source.page_num}`}
+          key={`${source.document_id ?? ""}-${source.filename}-${source.page_num}`}
           index={index}
             source={source}
             room={room}
@@ -2628,6 +2685,8 @@ function RoomImage({
   const playableVideoUrl = videoUrl?.startsWith("/static/")
     ? videoUrl.replace("/static/", "/generated/")
     : videoUrl;
+  // A missing or undecodable video falls back to the room image.
+  const [failedVideo, setFailedVideo] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -2635,13 +2694,16 @@ function RoomImage({
     let loadedTexture: Texture | null = null;
     let videoElement: HTMLVideoElement | null = null;
 
-    if (playVideo && playableVideoUrl) {
+    if (playVideo && playableVideoUrl && failedVideo !== playableVideoUrl) {
       videoElement = document.createElement("video");
       videoElement.src = playableVideoUrl;
       videoElement.crossOrigin = "anonymous";
       videoElement.loop = true;
       videoElement.muted = true;
       videoElement.playsInline = true;
+      videoElement.onerror = () => {
+        if (active) setFailedVideo(playableVideoUrl);
+      };
       videoElement.play().catch(() => {});
 
       const video = videoElement;
@@ -2661,6 +2723,7 @@ function RoomImage({
         setTexture(null);
         video.pause();
         video.onloadeddata = null;
+        video.onerror = null;
         // Pausing alone leaves the element holding a decoded stream and its network
         // buffer. With every room preloaded that pins six decoders for the life of
         // the page; clearing the source and reloading releases them.
@@ -2697,7 +2760,7 @@ function RoomImage({
       setTexture(null);
       loadedTexture?.dispose();
     };
-  }, [url, playableVideoUrl, playVideo, empty]);
+  }, [url, playableVideoUrl, playVideo, empty, failedVideo]);
 
   return (
     <group

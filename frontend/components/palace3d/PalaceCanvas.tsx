@@ -102,7 +102,14 @@ function NavigationActivityWatcher() {
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
+    // A keyup that happens while the window is unfocused never arrives, which
+    // leaves KeyboardControls walking on. Release everything on blur.
+    const onBlur = () => {
+      MOVEMENT_CODES.forEach((code) => window.dispatchEvent(new KeyboardEvent("keyup", { code })));
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
       document.removeEventListener("pointerlockchange", onPointerLockChange);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("keydown", onKey);
@@ -127,7 +134,10 @@ function AdaptiveQualityController() {
     setDpr(QUALITY_DPR[0]);
   }, [setDpr]);
 
-  useFrame(() => {
+  useFrame(({ viewport }) => {
+    // Every Canvas re-render re-applies its dpr prop; put the current level back.
+    if (viewport.dpr !== QUALITY_DPR[qualityLevel.current]) setDpr(QUALITY_DPR[qualityLevel.current]);
+
     // Judging cost by R3F's delta measured the scheduler, not the renderer: the
     // cap pinned delta near the interval, so nearly every frame counted as stable
     // and the ladder never moved however expensive the scene actually was.

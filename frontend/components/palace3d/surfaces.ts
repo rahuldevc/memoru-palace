@@ -62,13 +62,28 @@ let marbleRough: Texture | null = null;
 let cofferColor: Texture | null = null;
 let enchantedSkyColor: Texture | null = null;
 let carpetColor: Texture | null = null;
-const trimVariants = new Map<string, Texture>();
+const variants = new Map<string, Texture>();
 let roomWall: Texture | null = null;
 let roomFloor: Texture | null = null;
 let columnShaft: Texture | null = null;
 let columnCapital: Texture | null = null;
 let wood: Texture | null = null;
 let plinthStone: Texture | null = null;
+
+/**
+ * The painted surfaces are cached once, so each tiling gets its own clone:
+ * callers ask for different repeats of the same canvas. Clones share the image.
+ */
+function tiled(base: Texture, repeatX: number, repeatY: number): Texture {
+  const key = `${base.uuid}:${repeatX}x${repeatY}`;
+  const cached = variants.get(key);
+  if (cached) return cached;
+  const clone = base.clone();
+  clone.repeat.set(repeatX, repeatY);
+  clone.needsUpdate = true;
+  variants.set(key, clone);
+  return clone;
+}
 
 /**
  * Polished cream marble in a four-tile block, with veining, grout, and wear.
@@ -183,7 +198,7 @@ export function marbleFloorTextures(repeatX = 12, repeatY = 24): {
     marbleRough.anisotropy = 8;
     marbleRough.needsUpdate = true;
   }
-  return { map: marbleColor, roughnessMap: marbleRough };
+  return { map: tiled(marbleColor, repeatX, repeatY), roughnessMap: tiled(marbleRough, repeatX, repeatY) };
 }
 
 /**
@@ -284,7 +299,7 @@ export function cofferedCeilingTexture(repeatX = 5, repeatY = 10): Texture {
 
     cofferColor = finish(el, repeatX, repeatY);
   }
-  return cofferColor;
+  return tiled(cofferColor, repeatX, repeatY);
 }
 
 /**
@@ -383,23 +398,14 @@ export function enchantedCeilingTexture(repeatX = 2, repeatY = 6): Texture {
 
     enchantedSkyColor = finish(el, repeatX, repeatY);
   }
-  return enchantedSkyColor;
+  return tiled(enchantedSkyColor, repeatX, repeatY);
 }
 
 /**
  * A marble variant scaled for small trim surfaces such as stair treads.
  */
 export function marbleTrimTexture(repeatX = 3, repeatY = 1): Texture {
-  const key = `${repeatX}x${repeatY}`;
-  const cached = trimVariants.get(key);
-  if (cached) return cached;
-  const clone = marbleFloorTextures().map.clone();
-  clone.wrapS = RepeatWrapping;
-  clone.wrapT = RepeatWrapping;
-  clone.repeat.set(repeatX, repeatY);
-  clone.needsUpdate = true;
-  trimVariants.set(key, clone);
-  return clone;
+  return tiled(marbleFloorTextures().map, repeatX, repeatY);
 }
 
 /**
@@ -462,7 +468,7 @@ export function roomWallTexture(repeatX = 3): Texture {
     roomWall.anisotropy = 8;
     roomWall.needsUpdate = true;
   }
-  return roomWall;
+  return tiled(roomWall, repeatX, 1);
 }
 
 let galleryWall: Texture | null = null;
@@ -490,7 +496,7 @@ export function galleryWallTexture(repeatX = 2, repeatY = 1): Texture {
 
     galleryWall = finish(el, repeatX, repeatY);
   }
-  return galleryWall;
+  return tiled(galleryWall, repeatX, repeatY);
 }
 
 /**
@@ -732,7 +738,7 @@ export function woodTexture(repeatX = 1, repeatY = 1): Texture {
 
     wood = finish(el, repeatX, repeatY);
   }
-  return wood;
+  return tiled(wood, repeatX, repeatY);
 }
 
 /** Pale veined stone for plinths and pedestals. */
@@ -916,7 +922,7 @@ export function carpetRunnerTexture(repeatY = 6): Texture {
     carpetColor.wrapS = ClampToEdgeWrapping;
     carpetColor.needsUpdate = true;
   }
-  return carpetColor;
+  return tiled(carpetColor, 1, repeatY);
 }
 
 /* ========================================================================

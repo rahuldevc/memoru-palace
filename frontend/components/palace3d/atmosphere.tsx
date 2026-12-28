@@ -54,23 +54,36 @@ function PalaceEnvironmentProbe() {
 
   useEffect(() => {
     const { gl, scene } = get();
-    const pmrem = new PMREMGenerator(gl);
-    const source = palaceEnvironmentTexture();
-    const target = pmrem.fromEquirectangular(source);
     const previousEnvironment = scene.environment;
     const previousIntensity = scene.environmentIntensity;
+    let pmrem: PMREMGenerator | null = null;
+    let target: ReturnType<PMREMGenerator["fromEquirectangular"]> | null = null;
 
-    scene.environment = target.texture;
+    const dispose = () => {
+      target?.dispose();
+      pmrem?.dispose();
+    };
+    // A restored context comes back with empty render targets, so the probe has
+    // to be rebuilt or every gilded surface stays near-black.
+    const build = () => {
+      dispose();
+      pmrem = new PMREMGenerator(gl);
+      target = pmrem.fromEquirectangular(palaceEnvironmentTexture());
+      scene.environment = target.texture;
+    };
+
+    build();
     scene.environmentIntensity = 0.42;
     // ACES is already R3F's default tone map; the small lift keeps the marble from
     // sitting flat once the probe adds its specular term back on top.
     gl.toneMappingExposure = 1.06;
+    gl.domElement.addEventListener("webglcontextrestored", build);
 
     return () => {
+      gl.domElement.removeEventListener("webglcontextrestored", build);
       scene.environment = previousEnvironment;
       scene.environmentIntensity = previousIntensity;
-      target.dispose();
-      pmrem.dispose();
+      dispose();
     };
   }, [get]);
 

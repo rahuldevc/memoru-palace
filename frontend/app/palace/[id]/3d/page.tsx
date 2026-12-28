@@ -64,6 +64,7 @@ export default function Palace3DPage() {
     setPalaceExpanded,
     setChatDraft,
     setGrounded,
+    enterChatVault,
     documents,
     loadDocuments,
   } = useAppStore();
@@ -87,12 +88,19 @@ export default function Palace3DPage() {
   const [evidenceExpanded, setEvidenceExpanded] = useState(false);
   const [downloadingRoom, setDownloadingRoom] = useState<ArtifactExportFormat | null>(null);
   const audio = useRef<{ context: AudioContext; nodes: AudioNode[] } | null>(null);
+  // Only the latest evidence request may write to the modal.
+  const evidenceRequest = useRef(0);
 
   const load = useCallback(async (refresh = false, clusters = 0) => {
     setLoading(true);
     setError("");
     try {
       setLayout(await api.getPalaceLayout(vaultId, refresh, clusters));
+      // Rebuilding replaces every room id, so the old travel trail points nowhere.
+      setTravelHistory([]);
+      setTravelHistoryIndex(-1);
+      setActiveRoomId(null);
+      setFocusRoom(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not build the 3D palace");
     } finally {
@@ -110,11 +118,20 @@ export default function Palace3DPage() {
       toast(cause instanceof Error ? cause.message : "Could not load source evidence", "error");
     });
   }, [documents, loadDocuments, toast, vaultId]);
-  useEffect(() => () => stopAmbient(audio, () => {}), []);
+  useEffect(() => () => {
+    stopAmbient(audio, () => {});
+    window.speechSynthesis?.cancel();
+  }, []);
+  // The selected room lives in the global store and must not follow us elsewhere.
+  useEffect(() => () => setSelectedRoom(null), [setSelectedRoom, vaultId]);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setPalaceExpanded(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Escape belongs to an open modal first. Capture phase, so this reads the
+    // class before the modal's own handler closes it.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.body.classList.contains("modal-open")) setPalaceExpanded(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [setPalaceExpanded]);
 
   async function toggleAmbient() {
@@ -122,16 +139,21 @@ export default function Palace3DPage() {
       stopAmbient(audio, setAmbient);
       return;
     }
+    if (audio.current) return; // already starting
+    let context: AudioContext | null = null;
     try {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) throw new Error("Web Audio is not supported by this browser");
-      const context = new Context();
+      context = new Context();
+      // Claim the slot before awaiting, so a second click or an unmount can see it.
+      audio.current = { context, nodes: [] };
       await context.resume();
+      if (audio.current?.context !== context) return;
       const master = context.createGain();
       master.gain.value = 0.022;
       master.connect(context.destination);
       const nodes: AudioNode[] = [master];
-      [174.61, 261.63, 349.23].forEach((frequency, index) => {
+      for (const [index, frequency] of [174.61, 261.63, 349.23].entries()) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         oscillator.type = index === 0 ? "sine" : "triangle";
@@ -140,15 +162,20 @@ export default function Palace3DPage() {
         oscillator.connect(gain).connect(master);
         oscillator.start();
         nodes.push(oscillator, gain);
-      });
+      }
       audio.current = { context, nodes };
       setAmbient(true);
     } catch (cause) {
+      if (context && audio.current?.context !== context) return; // stopped or left meanwhile
+      stopAmbient(audio, setAmbient);
       toast(cause instanceof Error ? cause.message : "Could not start ambience", "error");
     }
   }
 
   function askRoom(room: PalaceRoom) {
+    window.speechSynthesis?.cancel();
+    // Enter the vault first: entering a new one resets the draft.
+    enterChatVault(vaultId);
     setGrounded(true);
     setChatDraft(`Explain the key ideas in the ${room.name} topic room.`);
     setSelectedRoom(null);
@@ -172,16 +199,14 @@ export default function Palace3DPage() {
     try {
       const result = await api.generateRoomVideo(vaultId, room.cluster_id);
       if (result.video_url) {
-        const updatedRoom = { ...room, video_url: result.video_url };
-        setSelectedRoom(updatedRoom);
+        const video_url = result.video_url;
+        // The visitor may have moved on or renamed the room while this ran, so
+        // patch only the video and never reopen a modal.
+        const current = useAppStore.getState().selectedRoom;
+        if (current?.id === room.id) setSelectedRoom({ ...current, video_url });
         setLayout((prev) =>
           prev
-            ? {
-                ...prev,
-                rooms: prev.rooms.map((r) =>
-                  r.cluster_id === room.cluster_id ? updatedRoom : r
-                ),
-              }
+            ? { ...prev, rooms: prev.rooms.map((r) => (r.id === room.id ? { ...r, video_url } : r)) }
             : null
         );
         toast("Video briefing generated successfully!", "success");
@@ -206,13 +231,16 @@ export default function Palace3DPage() {
         name: editingRoom.name.trim(),
         summary: editingRoom.summary.trim(),
       });
+      // Keep the on-screen position: the stored one may predate the current layout.
+      const position = layout.rooms.find((r) => r.cluster_id === editingRoom.clusterId)?.position;
+      const merged = { ...updated, position: position ?? updated.position };
       setLayout((prev) =>
         prev
-          ? { ...prev, rooms: prev.rooms.map((r) => (r.cluster_id === editingRoom.clusterId ? updated : r)) }
+          ? { ...prev, rooms: prev.rooms.map((r) => (r.cluster_id === editingRoom.clusterId ? merged : r)) }
           : null,
       );
-      if (selectedRoom?.cluster_id === editingRoom.clusterId) {
-        setSelectedRoom(updated);
+      if (useAppStore.getState().selectedRoom?.id === merged.id) {
+        setSelectedRoom(merged);
       }
       setEditingRoom(null);
       toast("Room updated", "success");
@@ -243,6 +271,7 @@ export default function Palace3DPage() {
     try {
       document.exitPointerLock?.();
     } catch {}
+    window.speechSynthesis?.cancel();
     setSelectedRoom(null);
     setReturnToGallery(false);
     setResetCamera(false);
@@ -274,6 +303,7 @@ export default function Palace3DPage() {
   }, [rooms, travelHistory, travelHistoryIndex, travelToRoom]);
 
   const openEvidence = useCallback(async (room: PalaceRoom, source: PalaceRoomSource) => {
+    const request = ++evidenceRequest.current;
     setEvidence({ room, source });
     setEvidenceContent(null);
     setEvidenceLoading(true);
@@ -290,11 +320,12 @@ export default function Palace3DPage() {
         documentRecord = match(await api.listDocuments(vaultId));
       }
       if (!documentRecord) throw new Error(`The indexed source “${source.filename}” is unavailable.`);
-      setEvidenceContent(await api.getDocumentContent(vaultId, documentRecord.id));
+      const content = await api.getDocumentContent(vaultId, documentRecord.id);
+      if (request === evidenceRequest.current) setEvidenceContent(content);
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Could not load source evidence", "error");
+      if (request === evidenceRequest.current) toast(cause instanceof Error ? cause.message : "Could not load source evidence", "error");
     } finally {
-      setEvidenceLoading(false);
+      if (request === evidenceRequest.current) setEvidenceLoading(false);
     }
   }, [toast, vaultDocuments, vaultId]);
 
@@ -517,10 +548,10 @@ export default function Palace3DPage() {
             ? <video className="room-hero" src={generatedUrl(selectedRoom.video_url) ?? undefined} controls autoPlay loop muted playsInline />
             : <Image className="room-hero" src={selectedRoom.image_url} alt={`Mnemonic for ${selectedRoom.name}`} width={768} height={512} unoptimized referrerPolicy="no-referrer" />}
           <div className="room-meta"><span>{selectedRoom.chunk_count} chunks</span><span>{selectedRoom.sources.length} cited pages</span><span>{Math.round(selectedRoom.coherence * 100)}% semantic coherence</span></div>
-          <div className="room-page-index">{selectedRoom.page_index.map((entry) => <div key={entry.filename}><strong>{entry.filename}</strong><span>{formatPages(entry.pages)}</span><small>{entry.chunk_count} chunks</small></div>)}</div>
+          <div className="room-page-index">{selectedRoom.page_index.map((entry) => <div key={`${entry.document_id ?? ""}-${entry.filename}`}><strong>{entry.filename}</strong><span>{formatPages(entry.pages)}</span><small>{entry.chunk_count} chunks</small></div>)}</div>
           <div className="room-sources">
             {selectedRoom.sources.map((source, index) => (
-              <article key={`${source.filename}-${source.page_num}`}>
+              <article key={`${source.document_id ?? ""}-${source.filename}-${source.page_num}`}>
                 <header><strong>Source {index + 1} · {source.filename}</strong><span>p.{source.page_num} · {source.chunk_count} {source.chunk_count === 1 ? "chunk" : "chunks"}</span></header>
                 <p>{source.preview}</p>
                 <button className="evidence-link" onClick={() => void openEvidence(selectedRoom, source)}><FileSearch size={14} />View evidence · page {source.page_num}</button>
@@ -543,7 +574,7 @@ export default function Palace3DPage() {
 
       <Modal
         open={Boolean(evidence)}
-        onClose={() => { setEvidence(null); setEvidenceContent(null); setEvidenceExpanded(false); }}
+        onClose={() => { evidenceRequest.current += 1; setEvidence(null); setEvidenceContent(null); setEvidenceExpanded(false); }}
         className={`source-evidence-modal ${evidenceExpanded ? "expanded" : ""}`}
       >
         {evidence && <>
