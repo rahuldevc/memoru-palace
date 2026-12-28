@@ -13,7 +13,6 @@ from dotenv import dotenv_values, load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
 
 # Load repository-root configuration before importing modules that define paths.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -47,6 +46,7 @@ from services.embedder import get_embedder  # noqa: E402
 from services.logging_config import configure_logging  # noqa: E402
 from services.paths import configured_path  # noqa: E402
 from services.showcase import ensure_showcase_vault  # noqa: E402
+from services.static_files import RangeStaticFiles  # noqa: E402
 from services.vector_store import get_vector_store  # noqa: E402
 from services.youtube import get_youtube_transcriber  # noqa: E402
 
@@ -184,13 +184,13 @@ app.include_router(settings_router)
 # outside backend/static; audio job URLs are built as /static/audio/<file>.
 AUDIO_DIR = configured_path("AUDIO_OUTPUT_DIR", "backend/static/audio")
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/static/audio", StaticFiles(directory=AUDIO_DIR), name="generated-audio")
-app.mount("/static", StaticFiles(directory=BACKEND_STATIC_DIR), name="generated-static")
+app.mount("/static/audio", RangeStaticFiles(directory=AUDIO_DIR), name="generated-audio")
+app.mount("/static", RangeStaticFiles(directory=BACKEND_STATIC_DIR), name="generated-static")
 legacy_assets = FRONTEND_DIR / "assets"
 if legacy_assets.is_dir():
     app.mount(
         "/assets",
-        StaticFiles(directory=legacy_assets),
+        RangeStaticFiles(directory=legacy_assets),
         name="frontend-assets",
     )
 
