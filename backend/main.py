@@ -185,6 +185,10 @@ app.include_router(settings_router)
 AUDIO_DIR = configured_path("AUDIO_OUTPUT_DIR", "backend/static/audio")
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static/audio", RangeStaticFiles(directory=AUDIO_DIR), name="generated-audio")
+# Room videos work the same way: their URLs are always /static/video/<file>.
+VIDEO_DIR = configured_path("VIDEO_OUTPUT_DIR", "backend/static/video")
+VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static/video", RangeStaticFiles(directory=VIDEO_DIR), name="generated-video")
 app.mount("/static", RangeStaticFiles(directory=BACKEND_STATIC_DIR), name="generated-static")
 legacy_assets = FRONTEND_DIR / "assets"
 if legacy_assets.is_dir():

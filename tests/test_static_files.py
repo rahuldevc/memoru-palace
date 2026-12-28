@@ -42,3 +42,16 @@ def test_changed_file_and_out_of_bounds_ranges(client):
     beyond = client.get("/static/clip.mp3", headers={"Range": "bytes=500-"})
     assert beyond.status_code == 416
     assert beyond.headers["content-range"] == "bytes */100"
+
+
+def test_room_videos_are_served_from_the_configured_directory():
+    import main
+
+    # tests/conftest.py points VIDEO_OUTPUT_DIR outside backend/static.
+    assert main.BACKEND_STATIC_DIR not in main.VIDEO_DIR.parents
+    clip = main.VIDEO_DIR / "served-clip.mp4"
+    clip.write_bytes(b"video")
+    try:
+        assert TestClient(main.app).get("/static/video/served-clip.mp4").content == b"video"
+    finally:
+        clip.unlink()
