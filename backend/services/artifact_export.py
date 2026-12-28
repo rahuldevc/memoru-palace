@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import html
 import io
+import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 ArtifactExportFormat = Literal["md", "txt", "pdf", "docx", "pptx"]
@@ -28,6 +31,38 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _BULLET = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)(.+?)\s*$")
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+# Characters XML (and so DOCX) rejects. Whitespace controls are left for split().
+_UNPRINTABLE = re.compile("[\x00-\x08\x0e-\x1b\x7f\ud800-\udfff\ufffe\uffff]")
+_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+_CITATION = re.compile(r"\[[^\[\]]*\bpp?\.\s*\d+[^\[\]]*\]")
+# Emphasis is only stripped when both delimiters pair up and hug the text, so that
+# "2 * r * h", "2**8" and "my__notes" survive.
+_EMPHASIS = tuple(
+    re.compile(rf"(?<![\w{char}]){mark}(?=[^\s{char}])(.+?)(?<=[^\s{char}]){mark}(?![\w{char}])")
+    for mark, char in ((r"\*\*\*", "*"), (r"\*\*", "*"), ("__", "_"), (r"\*", "*"), ("_", "_"))
+)
+
+# Installed fonts probed, in order, for characters the built-in PDF fonts lack.
+_UNICODE_FONT_FILES = (
+    "arial.ttf",
+    "Nirmala.ttf",
+    "Nirmala.ttc",
+    "msyh.ttc",
+    "msgothic.ttc",
+    "malgun.ttf",
+    "simsun.ttc",
+    "LeelawUI.ttf",
+    "seguisym.ttf",
+    "Arial Unicode.ttf",
+    "DejaVuSans.ttf",
+    "NotoSans-Regular.ttf",
+    "NotoSansDevanagari-Regular.ttf",
+    "NotoSansArabic-Regular.ttf",
+    "NotoSansHebrew-Regular.ttf",
+    "NotoSansThai-Regular.ttf",
+    "DroidSansFallbackFull.ttf",
+    "wqy-microhei.ttc",
+)
 
 
 class ArtifactExportError(RuntimeError):
@@ -59,11 +94,23 @@ def artifact_title(artifact_type: str) -> str:
 def clean_inline_markdown(value: str) -> str:
     """Keep readable source citations while removing lightweight Markdown syntax."""
 
+    value = _UNPRINTABLE.sub("", value)
+    literals: list[str] = []
+
+    def protect(text: str) -> str:
+        literals.append(text)
+        return f"\x00{len(literals) - 1}\x00"
+
+    value = _CODE_SPAN.sub(lambda match: protect(match.group(2)), value)
     value = _IMAGE.sub(r"\1", value)
     value = _LINK.sub(r"\1", value)
-    value = value.replace("**", "").replace("__", "")
-    value = re.sub(r"(?<!\w)[*_]([^*_]+)[*_](?!\w)", r"\1", value)
+    value = _CITATION.sub(lambda match: protect(match.group(0)), value)
+    for pattern in _EMPHASIS:
+        value = pattern.sub(r"\1", value)
     value = value.replace("`", "")
+    # Newest first: a citation can itself contain an earlier code-span placeholder.
+    for index in reversed(range(len(literals))):
+        value = value.replace(f"\x00{index}\x00", literals[index])
     return " ".join(value.split())
 
 
@@ -160,6 +207,76 @@ def render_docx(markdown: str, title: str) -> bytes:
     return buffer.getvalue()
 
 
+def _font_directories() -> list[Path]:
+    home = Path.home()
+    directories = [
+        Path(os.getenv("WINDIR", "C:/Windows")) / "Fonts",
+        home / "AppData/Local/Microsoft/Windows/Fonts",
+        Path("/System/Library/Fonts/Supplemental"),
+        Path("/Library/Fonts"),
+    ]
+    for root in (Path("/usr/share/fonts"), home / ".fonts"):
+        if root.is_dir():
+            directories.extend([root, *(path for path in root.rglob("*") if path.is_dir())])
+    return directories
+
+
+@lru_cache(maxsize=1)
+def _unicode_fonts() -> tuple[tuple[str, str, frozenset[int]], ...]:
+    """Register installed fallback fonts as (name, path, covered code points)."""
+
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+    except ImportError:
+        return ()
+    directories = _font_directories()
+    fonts = []
+    for filename in _UNICODE_FONT_FILES:
+        path = next((d / filename for d in directories if (d / filename).is_file()), None)
+        if path is None:
+            continue
+        name = f"MemoryPalace-{path.stem.replace(' ', '')}"
+        try:
+            font = TTFont(name, str(path))
+            pdfmetrics.registerFont(font)
+        except Exception:  # an unreadable or CFF-outline font is simply skipped
+            continue
+        fonts.append((name, str(path), frozenset(font.face.charToGlyph)))
+    return tuple(fonts)
+
+
+def font_runs(text: str) -> list[tuple[tuple[str, str] | None, str]]:
+    """Split text into runs of (fallback font name and path, or None for Latin)."""
+
+    runs: list[tuple[tuple[str, str] | None, str]] = []
+    for char in text:
+        font = None
+        try:
+            char.encode("cp1252")
+        except UnicodeEncodeError:
+            font = next(
+                (
+                    (name, path)
+                    for name, path, covered in _unicode_fonts()
+                    if ord(char) in covered
+                ),
+                None,
+            )
+        if runs and runs[-1][0] == font:
+            runs[-1] = (font, runs[-1][1] + char)
+        else:
+            runs.append((font, char))
+    return runs
+
+
+def _pdf_markup(text: str) -> str:
+    return "".join(
+        html.escape(run) if font is None else f'<font name="{font[0]}">{html.escape(run)}</font>'
+        for font, run in font_runs(text)
+    )
+
+
 def render_pdf(markdown: str, title: str) -> bytes:
     try:
         from reportlab.lib import colors
@@ -215,11 +332,11 @@ def render_pdf(markdown: str, title: str) -> bytes:
         firstLineIndent=-8,
     )
     story = [
-        Paragraph(html.escape(title), title_style),
+        Paragraph(_pdf_markup(title), title_style),
         Paragraph("Memory Palace · source-grounded study artifact", subtitle_style),
     ]
     for block in parse_markdown(markdown):
-        safe = html.escape(block.text)
+        safe = _pdf_markup(block.text)
         if block.kind == "heading":
             level = min(max(block.level, 1), 3)
             style = styles[f"Heading{level}"]

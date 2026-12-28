@@ -7,10 +7,12 @@ import logging
 import os
 import re
 import shutil
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from services.audio_gen import synthesize_line
+from services.artifact_export import clean_inline_markdown, font_runs
+from services.audio_gen import KOKORO_VOICE_A, resolve_tts_provider, synthesize_line
 from services.paths import configured_path
 
 logger = logging.getLogger(__name__)
@@ -26,7 +28,7 @@ def _local_image_input(image_url: str | None) -> str | None:
     Room images are generated as remote URLs, and handing an arbitrary URL to an
     FFmpeg input lets its protocol handlers reach the network or the filesystem on
     behalf of a string that ultimately came from model output. Only paths this
-    server already serves are accepted; anything else falls back to audio-only.
+    server already serves are accepted; anything else gets a locally drawn slide.
     """
 
     if not image_url:
@@ -42,6 +44,73 @@ def _local_image_input(image_url: str | None) -> str | None:
                 return None
             return str(resolved) if resolved.is_file() else None
     return None
+
+
+def _render_room_slide(room: dict[str, Any], path: Path) -> None:
+    """Draw the room's name, summary and pages as a 1280x720 slide."""
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height, margin = 1280, 720, 80
+    image = Image.new("RGB", (width, height), (248, 241, 232))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, width, 16), fill=(143, 100, 72))
+
+    @cache
+    def load(font: tuple[str, str] | None, size: int):
+        for source in (font[1],) if font else ("arial.ttf", "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(source, size)
+            except OSError:
+                continue
+        return ImageFont.load_default(size)
+
+    def measure(text: str, size: int) -> float:
+        return sum(load(font, size).getlength(run) for font, run in font_runs(text))
+
+    def wrap(text: str, size: int, max_lines: int) -> list[str]:
+        lines = [""]
+        for word in clean_inline_markdown(text).split():
+            candidate = f"{lines[-1]} {word}".strip()
+            if measure(candidate, size) <= width - 2 * margin:
+                lines[-1] = candidate
+                continue
+            if lines[-1]:
+                lines.append("")
+            # Scripts written without spaces arrive as one very long word.
+            for char in word:
+                if measure(lines[-1] + char, size) > width - 2 * margin:
+                    lines.append("")
+                lines[-1] += char
+                if len(lines) > max_lines:
+                    break
+            if len(lines) > max_lines:
+                break
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+            lines[-1] = lines[-1][:-3] + "..."
+        return lines
+
+    pages = [
+        f"{entry.get('filename') or 'Source'}: "
+        + ", ".join(f"p.{page}" for page in (entry.get("pages") or [])[:8])
+        for entry in (room.get("page_index") or [])[:4]
+    ]
+    top = 70
+    for text, size, max_lines, color in (
+        (str(room.get("name") or "Topic Room"), 56, 2, (76, 49, 35)),
+        (str(room.get("summary") or ""), 32, 7, (63, 47, 36)),
+        *((page, 24, 1, (128, 110, 94)) for page in pages),
+    ):
+        for line in wrap(text, size, max_lines):
+            x = float(margin)
+            for font, run in font_runs(line):
+                loaded = load(font, size)
+                draw.text((x, top + size), run, font=loaded, fill=color, anchor="ls")
+                x += loaded.getlength(run)
+            top += int(size * 1.4)
+        top += 20
+    image.save(path, format="PNG")
 
 
 def build_room_video_script(room: dict[str, Any]) -> str:
@@ -112,7 +181,10 @@ async def generate_room_video(
     audio_path = out_dir / audio_filename
 
     try:
-        voice = os.getenv("AUDIO_VOICE_A", "en-US-GuyNeural")
+        if resolve_tts_provider() == "kokoro":
+            voice = os.getenv("KOKORO_VOICE_A", KOKORO_VOICE_A)
+        else:
+            voice = os.getenv("AUDIO_VOICE_A", "en-US-GuyNeural")
         await synthesize_line(script_text, voice=voice, output_path=audio_path)
     except Exception as exc:
         logger.warning("video_briefing_audio_failed error=%s", exc)
@@ -124,7 +196,7 @@ async def generate_room_video(
             "error": str(exc),
         }
 
-    if not shutil.which("ffmpeg") or not room.get("image_url"):
+    if not shutil.which("ffmpeg"):
         # Without FFmpeg installed on system PATH, return audio URL as fallback
         return {
             "video_url": None,
@@ -134,22 +206,13 @@ async def generate_room_video(
             "script": script_text,
         }
 
-    image_input = _local_image_input(room.get("image_url"))
-    if image_input is None:
-        logger.warning(
-            "video_briefing_image_unavailable vault_id=%s cluster_id=%s",
-            vault_id,
-            cluster_id,
-        )
-        return {
-            "video_url": None,
-            "audio_url": f"/static/video/{audio_filename}",
-            "provider": provider,
-            "status": "audio_only",
-            "script": script_text,
-        }
-
     try:
+        # Rooms normally carry a data: or remote image, which FFmpeg is never given.
+        image_input = _local_image_input(room.get("image_url"))
+        if image_input is None:
+            slide_path = out_dir / f"{stem}.png"
+            await asyncio.to_thread(_render_room_slide, room, slide_path)
+            image_input = str(slide_path)
         cmd = [
             "ffmpeg",
             "-y",

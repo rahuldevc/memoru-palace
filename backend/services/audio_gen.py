@@ -44,7 +44,7 @@ HOST_A: [line]
 Do not include any stage directions, music cues, or content outside the sources."""
 
 SPEAKER_PATTERN = re.compile(r"^(HOST_A|HOST_B):\s*(.+)$")
-CITATION_PATTERN = re.compile(r"\s*\[[^\[\]]+,\s*p\.\d+\]")
+CITATION_PATTERN = re.compile(r"\s*\[(?:[^\[\]]|\[[^\[\]]*\])+,\s*p\.\d+\]")
 VOICE_A = os.getenv("AUDIO_VOICE_A", "en-US-GuyNeural")
 VOICE_B = os.getenv("AUDIO_VOICE_B", "en-US-JennyNeural")
 AUDIO_OUTPUT_DIR = configured_path("AUDIO_OUTPUT_DIR", "backend/static/audio")
@@ -122,24 +122,31 @@ def build_local_dialogue(chunks: list[dict], target_words: int = 650) -> list[di
     ]
     spoken_words = len(dialogue[0]["text"].split())
     ordered = ordered_chunks(chunks)
+    # Transitions stay topic-neutral: anything more specific would be a claim the
+    # user's source never made.
     transitions = (
-        "Let us begin with the first major idea in the source.",
-        "A second theme shows how the underlying design shapes behavior.",
-        "The source then turns to the broader effects on attention and daily life.",
-        "Another important point connects the evidence to the incentives behind the system.",
-        "Finally, the source brings these ideas together through their practical consequences.",
+        "Here is another key point from the source.",
+        "Let us look at the next passage.",
+        "The source continues with this.",
+        "Here is what comes next in the material.",
     )
+    summaries = [
+        summary
+        for chunk in ordered
+        if (summary := select_key_sentences(chunk["text"], max_sentences=3, max_words=115))
+    ]
 
-    for index, chunk in enumerate(ordered):
-        summary = select_key_sentences(
-            chunk["text"],
-            max_sentences=3,
-            max_words=115,
-        )
-        if not summary:
-            continue
+    for index, summary in enumerate(summaries):
         if dialogue[-1]["speaker"] == "B":
-            transition = transitions[min(index, len(transitions) - 1)]
+            is_last = (
+                index == len(summaries) - 1
+                or spoken_words + len(summary.split()) >= target_words
+            )
+            transition = (
+                "Finally, here is the last point for this overview."
+                if is_last
+                else transitions[(index - 1) % len(transitions)]
+            )
             dialogue.append({"speaker": "A", "text": transition})
             spoken_words += len(transition.split())
         dialogue.append({"speaker": "B", "text": summary})
@@ -292,8 +299,10 @@ async def synthesize_dialogue(
     temp_dir = Path(tempfile.mkdtemp(prefix="memory-palace-audio-"))
     chunk_paths = [temp_dir / f"{index:03d}{extension}" for index in range(len(dialogue))]
 
+    failed = False
     try:
         async def synthesize_one(index: int, line: dict[str, str]) -> None:
+            nonlocal failed
             if provider == "kokoro":
                 voice = (
                     os.getenv("KOKORO_VOICE_A", KOKORO_VOICE_A)
@@ -307,11 +316,27 @@ async def synthesize_dialogue(
                     else os.getenv("AUDIO_VOICE_B", VOICE_B)
                 )
             async with semaphore:
-                await synthesize_func(line["text"], voice, chunk_paths[index])
+                # The next waiter can wake before the cancellation below reaches it.
+                if failed:
+                    return
+                try:
+                    await synthesize_func(line["text"], voice, chunk_paths[index])
+                except Exception:
+                    failed = True
+                    raise
 
-        await asyncio.gather(
-            *(synthesize_one(index, line) for index, line in enumerate(dialogue))
-        )
+        tasks = [
+            asyncio.create_task(synthesize_one(index, line))
+            for index, line in enumerate(dialogue)
+        ]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            # gather leaves siblings running; stop them before the job is reported failed.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
         await asyncio.to_thread(stitch_audio, chunk_paths, destination, pause_ms)
     except Exception as exc:
         destination.unlink(missing_ok=True)
