@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
 from typing import Protocol
 
 from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.utils import get_tokenizer
 
 REQUIRED_SOURCE_FIELDS = {"source_file", "page_num", "raw_text", "doc_type"}
 REQUIRED_CHUNK_METADATA = {"filename", "page_num", "chunk_id", "vault_id", "document_id"}
+# The embedding model (all-MiniLM-L6-v2) silently drops input past 256 word pieces,
+# so a chunk has to stay well inside that for all of its text to be searchable.
+CHUNK_SIZE = 200
+CHUNK_OVERLAP = 30
+# Its tokenizer splits off every punctuation mark, which the splitter's default
+# tokenizer often merges (JSON, URLs, code).
+WORD_OR_PUNCTUATION = re.compile(r"[^\W_]+|[^\w\s]|_")
 
 
 class TextSplitter(Protocol):
@@ -20,8 +29,8 @@ class DocumentChunker:
     def __init__(
         self,
         *,
-        chunk_size: int = 512,
-        chunk_overlap: int = 50,
+        chunk_size: int = CHUNK_SIZE,
+        chunk_overlap: int = CHUNK_OVERLAP,
         splitter: TextSplitter | None = None,
     ) -> None:
         if chunk_overlap >= chunk_size:
@@ -29,6 +38,7 @@ class DocumentChunker:
         self.splitter = splitter or SentenceSplitter(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
+            tokenizer=_length_tokens,
         )
 
     def chunk(
@@ -76,11 +86,18 @@ class DocumentChunker:
                     index=index,
                     text=text,
                 )
-                metadata = {**base_metadata, "chunk_id": chunk_id}
+                # Position within the page; chunk ids are hashes and do not sort.
+                metadata = {**base_metadata, "chunk_id": chunk_id, "chunk_index": index}
                 _assert_required_metadata(metadata)
                 chunks.append({"text": text, "metadata": metadata})
 
         return chunks
+
+
+def _length_tokens(text: str) -> list:
+    """Return whichever tokenization is longer, so chunk size bounds both."""
+
+    return max(get_tokenizer()(text), WORD_OR_PUNCTUATION.findall(text), key=len)
 
 
 def _normalize_vault_id(vault_id: int | str) -> int | str:
@@ -110,8 +127,8 @@ def chunk_documents(
     *,
     vault_id: int | str,
     document_id: int,
-    chunk_size: int = 512,
-    chunk_overlap: int = 50,
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
 ) -> list[dict]:
     """Convenience wrapper used by ingestion jobs."""
 

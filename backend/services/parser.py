@@ -8,6 +8,7 @@ from pathlib import Path
 
 import fitz
 from docx import Document
+from docx.table import Table
 
 from services.ocr import OCRError, ocr_pdf_page
 
@@ -18,6 +19,8 @@ OCR_TEXT_THRESHOLD = 50
 # Roughly one printed page of prose. Page-less formats are split on this budget so
 # their citations point at a findable span instead of collapsing onto page 1.
 PAGE_CHAR_TARGET = 2_800
+# Where an oversized paragraph may be cut, most preferred first.
+BREAK_PATTERNS = (re.compile(r"\n"), re.compile(r"[.!?](?=\s)|[。！？।]"), re.compile(r"\s"))
 
 
 class UnsupportedDocumentError(ValueError):
@@ -63,6 +66,7 @@ def _parse_pdf(path: Path, *, source_name: str | None = None) -> list[dict]:
     units: list[dict] = []
     document = fitz.open(path)
     ocr_failures = 0
+    first_ocr_error: OCRError | None = None
     try:
         for page_index, page in enumerate(document):
             extracted_text = page.get_text("text") or ""
@@ -74,6 +78,7 @@ def _parse_pdf(path: Path, *, source_name: str | None = None) -> list[dict]:
                     extracted_text = ocr_pdf_page(page) or extracted_text
                 except OCRError as exc:
                     ocr_failures += 1
+                    first_ocr_error = first_ocr_error or exc
                     if ocr_failures == 1:
                         logger.warning(
                             "pdf_ocr_page_skipped filename=%s page=%s reason=%s",
@@ -92,6 +97,9 @@ def _parse_pdf(path: Path, *, source_name: str | None = None) -> list[dict]:
             )
     finally:
         document.close()
+    # With nothing readable at all, the OCR failure is the cause the user needs to see.
+    if first_ocr_error and not any(unit["raw_text"] for unit in units):
+        raise first_ocr_error
     if ocr_failures:
         logger.warning(
             "pdf_ocr_incomplete filename=%s failed_pages=%s total_pages=%s",
@@ -106,12 +114,26 @@ def _parse_docx(path: Path, *, source_name: str | None = None) -> list[dict]:
     document = Document(path)
     blocks: list[str] = []
 
-    for paragraph in document.paragraphs:
-        text = paragraph.text.strip()
+    # Document order keeps each table beside the heading and prose that explain it.
+    for item in document.iter_inner_content():
+        if isinstance(item, Table):
+            # Tables carry a large share of the substance in reports and specifications.
+            # Reading only paragraphs drops them silently, so the answer looks grounded
+            # while the cited page never contained the number the user asked about.
+            rows = [
+                " | ".join(cell.text.strip() for cell in row.cells)
+                for row in item.rows
+                if any(cell.text.strip() for cell in row.cells)
+            ]
+            if rows:
+                blocks.append("\n".join(rows))
+            continue
+
+        text = item.text.strip()
         if not text:
             continue
 
-        style_name = paragraph.style.name if paragraph.style is not None else ""
+        style_name = item.style.name if item.style is not None else ""
         if style_name.lower().startswith("heading"):
             # Preserve document structure for the sentence splitter and retriever.
             try:
@@ -122,18 +144,6 @@ def _parse_docx(path: Path, *, source_name: str | None = None) -> list[dict]:
         else:
             blocks.append(text)
 
-    # Tables carry a large share of the substance in reports and specifications.
-    # Reading only paragraphs drops them silently, so the answer looks grounded
-    # while the cited page never contained the number the user asked about.
-    for table in document.tables:
-        rows = [
-            " | ".join(cell.text.strip() for cell in row.cells)
-            for row in table.rows
-            if any(cell.text.strip() for cell in row.cells)
-        ]
-        if rows:
-            blocks.append("\n".join(rows))
-
     return _paginate(
         "\n\n".join(blocks),
         source_file=source_name or path.name,
@@ -143,10 +153,43 @@ def _parse_docx(path: Path, *, source_name: str | None = None) -> list[dict]:
 
 def _parse_text(path: Path, *, source_name: str | None = None, doc_type: str) -> list[dict]:
     return _paginate(
-        path.read_text(encoding="utf-8", errors="replace"),
+        _decode_text(path.read_bytes()),
         source_file=source_name or path.name,
         doc_type=doc_type,
     )
+
+
+def _decode_text(data: bytes) -> str:
+    """Decode UTF-16 (by BOM), UTF-8, or Windows-1252, with universal newlines."""
+
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", errors="replace")
+    else:
+        text = data.decode("utf-8-sig", errors="replace")
+        # Valid non-ASCII characters mean UTF-8 with a few bad bytes, not Windows-1252.
+        if "\ufffd" in text and all(char.isascii() or char == "\ufffd" for char in text):
+            text = data.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _split_long(paragraph: str, limit: int) -> list[str]:
+    """Cut an oversized paragraph into pieces of at most ``limit`` characters."""
+
+    pieces: list[str] = []
+    while len(paragraph) > limit:
+        window = paragraph[: limit + 1]
+        cut = limit
+        for pattern in BREAK_PATTERNS:
+            ends = [match.end() for match in pattern.finditer(window) if match.end() <= limit]
+            # A break in the first half would leave a needlessly small page.
+            if ends and ends[-1] > limit // 2:
+                cut = ends[-1]
+                break
+        pieces.append(paragraph[:cut].rstrip())
+        paragraph = paragraph[cut:].lstrip()
+    if paragraph:
+        pieces.append(paragraph)
+    return pieces
 
 
 def _paginate(
@@ -165,7 +208,12 @@ def _paginate(
     produces the same citations.
     """
 
-    paragraphs = [block for block in re.split(r"\n\s*\n", text) if block.strip()]
+    paragraphs = [
+        piece
+        for block in re.split(r"\n\s*\n", text)
+        if block.strip()
+        for piece in _split_long(block, page_chars)
+    ]
     if not paragraphs:
         return [
             {

@@ -88,13 +88,27 @@ class VectorStore:
             metadatas.append(metadata)
 
         with self._write_lock:
-            self.get_collection(vault_id).upsert(
-                ids=ids,
-                embeddings=embeddings,
-                documents=documents,
-                metadatas=metadatas,
-            )
-            self._bump(vault_id)
+            collection = self.get_collection(vault_id)
+            # Chroma rejects a single call larger than this.
+            batch_size = self.client.max_batch_size
+            written = 0
+            try:
+                for start in range(0, len(ids), batch_size):
+                    end = start + batch_size
+                    collection.upsert(
+                        ids=ids[start:end],
+                        embeddings=embeddings[start:end],
+                        documents=documents[start:end],
+                        metadatas=metadatas[start:end],
+                    )
+                    written = len(ids[:end])
+            except Exception:
+                # Leave no partial document searchable.
+                if written:
+                    self._delete_ids(collection, ids[:written])
+                raise
+            finally:
+                self._bump(vault_id)
         return len(records)
 
     def query(
@@ -214,6 +228,8 @@ class VectorStore:
         chunks.sort(
             key=lambda chunk: (
                 int(chunk["metadata"].get("page_num", 0)),
+                # Chunks indexed before chunk_index existed fall back to id order.
+                int(chunk["metadata"].get("chunk_index", 0)),
                 str(chunk["id"]),
             )
         )
@@ -240,7 +256,7 @@ class VectorStore:
                 return 0
             removed = self._collect(collection, {"document_id": int(document_id)})
             if removed:
-                collection.delete(ids=[chunk["id"] for chunk in removed])
+                self._delete_ids(collection, [chunk["id"] for chunk in removed])
                 self._bump(vault_id)
                 return len(removed)
             if legacy_filename and legacy_filename.strip():
@@ -250,10 +266,15 @@ class VectorStore:
                     if "document_id" not in (chunk["metadata"] or {})
                 ]
                 if legacy:
-                    collection.delete(ids=[chunk["id"] for chunk in legacy])
+                    self._delete_ids(collection, [chunk["id"] for chunk in legacy])
                     self._bump(vault_id)
                     return len(legacy)
             return 0
+
+    def _delete_ids(self, collection, ids: list[str]) -> None:
+        batch_size = self.client.max_batch_size
+        for start in range(0, len(ids), batch_size):
+            collection.delete(ids=ids[start : start + batch_size])
 
     @staticmethod
     def _collect(collection, where: dict[str, Any]) -> list[dict[str, Any]]:

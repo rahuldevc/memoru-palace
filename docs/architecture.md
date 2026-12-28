@@ -36,11 +36,13 @@ Upload or YouTube URL
   → SQLite document row: queued
   → background job: processing
   → parse/transcribe into source units
-  → SentenceSplitter(512, overlap=50)
+  → SentenceSplitter(200, overlap=30)
   → MiniLM batch embeddings
   → Chroma collection vault_{vault_id}
   → SQLite status: ready or error
 ```
+
+Chunks are kept small because MiniLM ignores input past 256 word pieces. Sources indexed with the earlier 512-token chunks keep working, but the tail of each long chunk only becomes searchable by meaning after the source is uploaded again.
 
 Digital PDFs use PyMuPDF text extraction. Pages under the text threshold are rendered and passed to Tesseract. YouTube audio is converted by ffmpeg, transcribed by Whisper, and grouped into approximately 300-word page equivalents.
 
