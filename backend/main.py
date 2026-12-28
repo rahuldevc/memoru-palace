@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 # Load repository-root configuration before importing modules that define paths.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from db.database import init_db  # noqa: E402
+from db.database import fail_interrupted_jobs, init_db  # noqa: E402
 from models.schemas import ClientEventCreate, HealthResponse  # noqa: E402
 from routers.artifacts import router as artifacts_router  # noqa: E402
 from routers.audio import router as audio_router  # noqa: E402
@@ -50,9 +50,11 @@ async def lifespan(app: FastAPI):
     logger.info("application_start version=%s log_file=%s", APP_VERSION, LOG_FILE_PATH)
     init_db()
     logger.info("database_initialized")
+    fail_interrupted_jobs()
     if _env_flag("SHOWCASE_PALACE_ENABLED", default=True):
         showcase = ensure_showcase_vault()
-        logger.info("showcase_palace_ready vault_id=%s", showcase["id"])
+        if showcase is not None:
+            logger.info("showcase_palace_ready vault_id=%s", showcase["id"])
     app.state.vector_store = get_vector_store()
 
     # The model is process-wide and loaded once. Tests and lightweight frontend

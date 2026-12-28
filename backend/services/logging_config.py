@@ -14,8 +14,10 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOG_FILE = REPOSITORY_ROOT / "logs" / "memory_palace.log"
 _CONFIGURED = False
 _ACTIVE_PATH: Path | None = None
+# No word boundary before "api_key" so prefixed names such as OPENAI_API_KEY match,
+# and quotes are allowed so JSON and dict reprs match too.
 KEY_PATTERN = re.compile(
-    r"(?i)\b(gemini_api_key|api[_-]?key|key)(\s*[=:]\s*)([^\s&]+)"
+    r"""(?i)(api[_-]?key|\bkey)(["']?\s*[=:]\s*["']?)([^\s&"']+)"""
 )
 BEARER_PATTERN = re.compile(
     r"(?i)(authorization\s*[=:]\s*bearer\s+|bearer\s+)([^\s]+)"
@@ -23,13 +25,17 @@ BEARER_PATTERN = re.compile(
 URL_CREDENTIAL_PATTERN = re.compile(r"(https?://[^:\s/@]+:)([^@\s/]+)(@)", re.IGNORECASE)
 
 
+def _redact(text: str) -> str:
+    text = KEY_PATTERN.sub(r"\1\2[REDACTED]", text)
+    text = BEARER_PATTERN.sub(r"\1[REDACTED]", text)
+    return URL_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]\3", text)
+
+
 class SensitiveDataFilter(logging.Filter):
     """Redact common credential forms before records reach any handler."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        message = KEY_PATTERN.sub(r"\1\2[REDACTED]", record.getMessage())
-        message = BEARER_PATTERN.sub(r"\1[REDACTED]", message)
-        record.msg = URL_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]\3", message)
+        record.msg = _redact(record.getMessage())
         record.args = ()
         return True
 
@@ -56,6 +62,10 @@ _load_log_settings_from_dotenv()
 class LocalIsoFormatter(logging.Formatter):
     """Format every record with a timezone-aware local ISO-8601 timestamp."""
 
+    def format(self, record: logging.LogRecord) -> str:
+        # The filter only sees the message; tracebacks are appended during formatting.
+        return _redact(super().format(record))
+
     def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
         del datefmt
         timezone_name = os.getenv("LOG_TIMEZONE", "Asia/Kolkata")
@@ -64,6 +74,25 @@ class LocalIsoFormatter(logging.Formatter):
         except ZoneInfoNotFoundError:
             timezone = datetime.now().astimezone().tzinfo
         return datetime.fromtimestamp(record.created, timezone).isoformat(timespec="milliseconds")
+
+
+class _SharedLogFileHandler(RotatingFileHandler):
+    """Keep logging when another process holds the file open (Windows)."""
+
+    def doRollover(self) -> None:
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        # Probe with a rename first: the stock rollover shifts the backups before it
+        # discovers that the live file cannot be moved, destroying one per record.
+        probe = f"{self.baseFilename}.rotating"
+        try:
+            os.replace(self.baseFilename, probe)
+            os.replace(probe, self.baseFilename)
+        except PermissionError:
+            self.stream = self._open()
+            return
+        super().doRollover()
 
 
 def get_log_path() -> Path:
@@ -90,7 +119,7 @@ def configure_logging(*, force: bool = False) -> Path:
         "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
     )
 
-    file_handler = RotatingFileHandler(
+    file_handler = _SharedLogFileHandler(
         log_path,
         maxBytes=max_bytes,
         backupCount=backup_count,

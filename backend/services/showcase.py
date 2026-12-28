@@ -17,11 +17,13 @@ from db.database import (
     create_document,
     create_vault,
     delete_audio_job,
+    has_app_flag,
     list_artifacts,
     list_documents,
     list_palace_rooms,
     list_vaults,
     replace_palace_rooms,
+    set_app_flag,
     update_document_status,
 )
 
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 SHOWCASE_VAULT_NAME = "Royal Gallery Showcase"
 SHOWCASE_SOURCE_PREFIX = "memory-palace://showcase/"
+SHOWCASE_PROVISIONED_FLAG = "showcase_provisioned"
 
 # The excerpts are intentionally concise, human-readable, and displayed verbatim in
 # citations, source drawers, room plinths, and source-only showcase answers.
@@ -359,26 +362,24 @@ def showcase_is_authoritative(vault_id: int) -> bool:
     return not any(not _is_showcase_document(document) for document in documents)
 
 
-def ensure_showcase_vault() -> dict[str, Any]:
-    """Provision the showcase once, keeping all user-created vaults untouched."""
+def ensure_showcase_vault() -> dict[str, Any] | None:
+    """Provision the showcase once, keeping all user-created vaults untouched.
+
+    Returns None when the visitor has deleted the showcase vault.
+    """
 
     vault = _find_showcase_vault()
+    created = vault is None
     if vault is None:
+        if has_app_flag(SHOWCASE_PROVISIONED_FLAG):
+            return None
         vault = create_vault(SHOWCASE_VAULT_NAME)
         logger.info("showcase_vault_created vault_id=%s", vault["id"])
     vault_id = int(vault["id"])
-    existing = list_documents(vault_id)
 
-    # Only stock an untouched showcase. Re-adding demo sources on every restart
-    # would resurrect documents the visitor deliberately deleted, and would drop
-    # bundled excerpts back into a vault they have since filled with real work.
-    if existing:
-        logger.info(
-            "showcase_sources_left_untouched vault_id=%s documents=%s",
-            vault_id,
-            len(existing),
-        )
-    else:
+    # Only stock a vault created just now. Re-adding demo sources on a later restart
+    # would resurrect documents the visitor deliberately deleted.
+    if created:
         for filename, pages in SHOWCASE_SOURCES.items():
             document = create_document(
                 vault_id,
@@ -399,16 +400,13 @@ def ensure_showcase_vault() -> dict[str, Any]:
     # Curated rooms and artifacts belong to the demo. Once real sources are present
     # the palace must be rebuilt from their embeddings, so leave both alone.
     if showcase_is_authoritative(vault_id):
-        rooms = list_palace_rooms(vault_id)
-        expected_names = [room["name"] for room in showcase_rooms()]
-        expected_videos = [room["video_url"] for room in showcase_rooms()]
-        if (
-            [room["name"] for room in rooms] != expected_names
-            or [room.get("video_url") for room in rooms] != expected_videos
-        ):
+        # Compare bundled media, not names: visitors can rename rooms.
+        media = [(room["image_url"], room.get("video_url")) for room in list_palace_rooms(vault_id)]
+        expected = [(room["image_url"], room["video_url"]) for room in showcase_rooms()]
+        if media != expected:
             replace_palace_rooms(vault_id, showcase_rooms())
             logger.info(
-                "showcase_rooms_provisioned vault_id=%s count=%s", vault_id, len(expected_names)
+                "showcase_rooms_provisioned vault_id=%s count=%s", vault_id, len(expected)
             )
 
         existing_types = {artifact["type"] for artifact in list_artifacts(vault_id)}
@@ -419,6 +417,7 @@ def ensure_showcase_vault() -> dict[str, Any]:
     # The showcase ships source material and 3D rooms only. Remove the earlier
     # canned browser-narration job so Audio remains an on-demand source feature.
     delete_audio_job("showcase-guided-overview")
+    set_app_flag(SHOWCASE_PROVISIONED_FLAG)
 
     return vault
 

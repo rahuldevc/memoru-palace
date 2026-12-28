@@ -22,7 +22,12 @@ from services.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
 PALACE_LABEL_CONCURRENCY = max(1, int(os.getenv("PALACE_LABEL_CONCURRENCY", "4")))
-WORD_PATTERN = re.compile(r"[A-Za-z][A-Za-z'-]+")
+# Python's \w excludes combining marks, which would split Indic and decomposed
+# accented words apart, so they are listed explicitly (danda punctuation omitted).
+_LETTER = r"[^\W\d_]"
+_WORD_CHAR = "(?:" + _LETTER + "|[\u0300-\u036f\u0900-\u0963\u0971-\u0dff'-])"
+WORD_PATTERN = re.compile(_LETTER + _WORD_CHAR + "+")
+TFIDF_TOKEN_PATTERN = rf"(?u)(?<!\w){_LETTER}{_WORD_CHAR}{{2,}}(?<!['-])(?!\w)"
 STOPWORDS = {
     "about",
     "after",
@@ -249,7 +254,7 @@ def describe_clusters_locally(
             stop_words="english",
             ngram_range=(1, 3),
             max_features=5000,
-            token_pattern=r"(?u)\b[A-Za-z][A-Za-z'-]{2,}\b",
+            token_pattern=TFIDF_TOKEN_PATTERN,
             sublinear_tf=True,
         )
         matrix = vectorizer.fit_transform(documents)
@@ -321,7 +326,13 @@ async def label_cluster_with_llm(chunks, llm, fallback: dict[str, Any]) -> dict[
     room_name = " ".join(str(data.get("room_name", "")).split())[:60]
     summary = " ".join(str(data.get("summary", "")).split())[:500]
     image_prompt = " ".join(str(data.get("image_prompt", "")).split())[:1200]
-    if not room_name or not image_prompt or not _valid_topic_phrase(room_name):
+    # Word counting assumes spaced words, so names without any Latin letter (Chinese,
+    # Hindi and so on) only need to contain a letter.
+    if re.search(r"[A-Za-z]", room_name):
+        usable = _valid_topic_phrase(room_name)
+    else:
+        usable = any(char.isalpha() for char in room_name)
+    if not image_prompt or not usable:
         return fallback
     return {
         "room_name": room_name,

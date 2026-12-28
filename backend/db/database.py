@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS palace_rooms (
     FOREIGN KEY (vault_id) REFERENCES vaults(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS app_flags (
+    name TEXT PRIMARY KEY
+);
+
 CREATE INDEX IF NOT EXISTS idx_documents_vault_id ON documents(vault_id);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_vault_id ON chat_sessions(vault_id);
 CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
@@ -140,6 +144,42 @@ def init_db(database_path: str | Path | None = None) -> None:
         _migrate_documents_table(conn)
         _migrate_messages_table(conn)
         _migrate_palace_rooms_table(conn)
+
+
+def fail_interrupted_jobs(database_path: str | Path | None = None) -> None:
+    """Mark jobs left unfinished by a previous process as failed.
+
+    Ingestion and audio jobs run only inside the server process, so call this at
+    server startup only: nothing that is still pending then has a worker.
+    """
+
+    message = "Interrupted by a server restart"
+    with connection(database_path) as conn:
+        documents = conn.execute(
+            "UPDATE documents SET status = 'error', error_message = ? "
+            "WHERE status IN ('queued', 'processing')",
+            (message,),
+        ).rowcount
+        audio_jobs = conn.execute(
+            "UPDATE audio_jobs SET status = 'error', error_message = ? "
+            "WHERE status = 'generating'",
+            (message,),
+        ).rowcount
+    if documents or audio_jobs:
+        logger.warning(
+            "interrupted_jobs_failed documents=%s audio_jobs=%s", documents, audio_jobs
+        )
+
+
+def has_app_flag(name: str, database_path: str | Path | None = None) -> bool:
+    with connection(database_path) as conn:
+        row = conn.execute("SELECT 1 FROM app_flags WHERE name = ?", (name,)).fetchone()
+    return row is not None
+
+
+def set_app_flag(name: str, database_path: str | Path | None = None) -> None:
+    with connection(database_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO app_flags(name) VALUES (?)", (name,))
 
 
 def _migrate_messages_table(conn: sqlite3.Connection) -> None:

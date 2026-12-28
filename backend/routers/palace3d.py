@@ -6,6 +6,7 @@ import logging
 import re
 
 from db.database import (
+    clear_palace_rooms,
     get_vault,
     list_palace_rooms,
     replace_palace_rooms,
@@ -15,7 +16,7 @@ from db.database import (
 from fastapi import APIRouter, HTTPException, Query, Response
 from models.schemas import PalaceLayoutRead, PalaceRoomRead, PalaceRoomUpdate
 from services.artifact_export import ArtifactExportError, ArtifactExportFormat, render_artifact
-from services.showcase import showcase_is_authoritative, showcase_video
+from services.showcase import showcase_is_authoritative, showcase_rooms, showcase_video
 from services.topic_clusters import build_palace_rooms, room_position
 from services.vector_store import get_vector_store
 from services.video_gen import generate_room_video
@@ -114,7 +115,11 @@ async def get_palace_layout(
     # deliberately restores the ready-made experience instead of asking for embeddings.
     # Once the visitor adds a real source the vault must cluster their own embeddings
     # instead, or their documents would be indexed and then never shown.
-    if showcase_is_authoritative(vault_id) and cached_rooms:
+    if showcase_is_authoritative(vault_id):
+        # Deleting a demo source clears the cache, and demo excerpts are not indexed,
+        # so there is nothing to cluster: restore the curated rooms.
+        if not cached_rooms:
+            cached_rooms = replace_palace_rooms(vault_id, showcase_rooms())
         return {"vault_id": vault_id, "rooms": cached_rooms, "cached": True}
 
     cache_is_gallery_layout = cached_rooms and all(
@@ -129,13 +134,24 @@ async def get_palace_layout(
         ]
         return {"vault_id": vault_id, "rooms": rooms, "cached": True}
 
-    rooms = await build_palace_rooms(vault_id, get_vector_store(), clusters)
+    store = get_vector_store()
+    # Ingestion or deletion can finish while rooms are being labelled. Its cache
+    # clear has then already run, so saving the old rooms would keep them for good.
+    for _attempt in range(2):
+        generation = store.generation(vault_id)
+        rooms = await build_palace_rooms(vault_id, store, clusters)
+        unchanged = store.generation(vault_id) == generation
+        if unchanged:
+            break
     if not rooms:
         raise HTTPException(
             status_code=409,
             detail="Add at least one ready source before building the 3D palace",
         )
     saved_rooms = replace_palace_rooms(vault_id, rooms)
+    if not unchanged:
+        # Still changing: show this layout, but let the next visit rebuild it.
+        clear_palace_rooms(vault_id)
     logger.info("palace_3d_layout_ready vault_id=%s rooms=%s", vault_id, len(saved_rooms))
     return {"vault_id": vault_id, "rooms": saved_rooms, "cached": False}
 
