@@ -149,3 +149,17 @@ def test_room_video_draws_a_slide_and_picks_the_provider_voice(
     assert observed["voice"] == voice
     with Image.open(observed["image"]) as slide:
         assert slide.size == (1280, 720)
+
+
+def test_presentation_cover_uses_the_document_heading():
+    from io import BytesIO
+
+    from pptx import Presentation
+    from services.artifact_export import render_artifact
+
+    markdown = "# Wayfinding\n\n## Summary\nUse landmarks.\n"
+    deck = Presentation(BytesIO(render_artifact(markdown, "briefing", "pptx").payload))
+    slides = [[shape.text_frame.text for shape in slide.shapes] for slide in deck.slides]
+    assert slides[0][0] == "Wayfinding"
+    assert "Summary" in slides[1]
+    assert len(slides) == 2

@@ -430,6 +430,14 @@ def render_pptx(markdown: str, title: str) -> bytes:
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
 
+    blocks = parse_markdown(markdown)
+    cover_text = title
+    if len(blocks) > 1 and blocks[0].kind == "heading":
+        # The document's own heading, such as the room name, belongs on the cover.
+        cover_text = blocks[0].text
+        if blocks[1].kind == "heading":
+            blocks = blocks[1:]
+
     cover = prs.slides.add_slide(prs.slide_layouts[6])
     fill = cover.background.fill
     fill.solid()
@@ -437,8 +445,9 @@ def render_pptx(markdown: str, title: str) -> bytes:
     cover_title = cover.shapes.add_textbox(Inches(0.9), Inches(2.2), Inches(11.5), Inches(1.3))
     cover_frame = cover_title.text_frame
     cover_frame.clear()
+    cover_frame.word_wrap = True
     paragraph = cover_frame.paragraphs[0]
-    paragraph.text = title
+    paragraph.text = cover_text
     paragraph.font.name = "Georgia"
     paragraph.font.size = Pt(38)
     paragraph.font.bold = True
@@ -454,7 +463,7 @@ def render_pptx(markdown: str, title: str) -> bytes:
 
     current_title = title
     current_items: list[MarkdownBlock] = []
-    for block in parse_markdown(markdown):
+    for block in blocks:
         if block.kind == "heading" and current_items:
             _add_presentation_slide(prs, current_title, current_items, title)
             current_title = block.text
