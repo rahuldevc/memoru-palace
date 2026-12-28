@@ -194,6 +194,9 @@ export default function Palace3DPage() {
     window.speechSynthesis.speak(utterance);
   }
 
+  // Narration kept when a video could not be encoded, for example without FFmpeg.
+  const [roomAudio, setRoomAudio] = useState<{ roomId: number; url: string } | null>(null);
+
   async function generateVideo(room: PalaceRoom) {
     setGeneratingVideo(true);
     try {
@@ -210,6 +213,9 @@ export default function Palace3DPage() {
             : null
         );
         toast("Video briefing generated successfully!", "success");
+      } else if (result.audio_url) {
+        setRoomAudio({ roomId: room.id, url: result.audio_url });
+        toast("The video could not be made, but its narration is ready to play.", "info");
       } else {
         toast(`Video briefing provider returned status: ${result.status}`, "info");
       }
@@ -479,7 +485,7 @@ export default function Palace3DPage() {
             {rooms.map((room) => (
               <div className={`room-list-item ${activeRoomId === room.id ? "active" : ""}`} key={room.id}>
                 <Image src={room.image_url} alt="" width={58} height={46} unoptimized referrerPolicy="no-referrer" onClick={() => travelToRoom(room)} style={{ cursor: "pointer" }} />
-                <div onClick={() => travelToRoom(room)} style={{ cursor: "pointer" }} role="button" tabIndex={0} title="Walk to this room" aria-current={activeRoomId === room.id ? "location" : undefined}>
+                <div onClick={() => travelToRoom(room)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); travelToRoom(room); } }} style={{ cursor: "pointer" }} role="button" tabIndex={0} title="Walk to this room" aria-current={activeRoomId === room.id ? "location" : undefined}>
                   <strong>{room.name}</strong>
                   <small>{formatRoomPages(room)} · {Math.round(room.coherence * 100)}% coherence</small>
                 </div>
@@ -566,6 +572,7 @@ export default function Palace3DPage() {
             <button className="button secondary" onClick={() => narrate(selectedRoom)}><Headphones size={16} />Listen to room</button>
             <button className="button secondary" onClick={() => { travelToRoom(selectedRoom, "board", false); setSelectedRoom(null); }}><Eye size={16} />Inspect board</button>
             <button className="button secondary" onClick={() => { travelToRoom(selectedRoom, "entrance", false); setSelectedRoom(null); }}><RotateCcw size={16} />Return to entrance</button>
+            {roomAudio?.roomId === selectedRoom.id && <audio src={generatedUrl(roomAudio.url) ?? undefined} controls />}
             <button className="button secondary" onClick={() => generateVideo(selectedRoom)} disabled={generatingVideo}><Video size={16} />{generatingVideo ? "Generating Video..." : "Generate Video Briefing"}</button>
             <button className="button primary" onClick={() => askRoom(selectedRoom)}><MessageSquareText size={16} />Ask about this room</button>
           </div>
