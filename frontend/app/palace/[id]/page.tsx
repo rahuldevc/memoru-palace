@@ -14,12 +14,13 @@ export default function WorkspacePage() {
   const processing = docs.filter((doc) => doc.status === "processing" || doc.status === "queued").length;
   const pages = docs.reduce((sum, doc) => sum + (doc.page_count ?? 0), 0);
   const base = `/palace/${vaultId}`;
+  const health = !documents[vaultId] ? "Sources not loaded" : processing ? `${processing} processing` : ready ? "Knowledge base ready" : "No ready sources";
 
   return (
     <main className="workspace-page page-enter">
       <header className="page-header">
         <div><p className="eyebrow">PALACE WORKSPACE</p><h1>{vault?.name ?? "Your palace"}</h1><p>Move from trusted evidence to spatial understanding.</p></div>
-        <div className="header-actions"><span className={`health-pill ${processing ? "busy" : ""}`}><i />{processing ? `${processing} processing` : "Knowledge base ready"}</span><Link className={`button primary ${!ready ? "disabled" : ""}`} href={`${base}/chat`}>Ask sources →</Link></div>
+        <div className="header-actions"><span className={`health-pill ${processing ? "busy" : ready ? "" : "idle"}`}><i />{health}</span><Link className={`button primary ${!ready ? "disabled" : ""}`} href={`${base}/chat`}>Ask sources →</Link></div>
       </header>
 
       <section className="stats-grid">

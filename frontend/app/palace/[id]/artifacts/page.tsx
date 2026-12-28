@@ -65,6 +65,16 @@ export default function ArtifactsPage() {
     }
   }
 
+  async function copyMarkdown(text: string) {
+    try {
+      // navigator.clipboard is undefined outside HTTPS and localhost.
+      await navigator.clipboard.writeText(text);
+      toast("Markdown copied", "success");
+    } catch {
+      toast("Could not copy. Use a download instead.", "error");
+    }
+  }
+
   async function download(format: ArtifactExportFormat) {
     if (!selected || downloading) return;
     setDownloading(format);
@@ -137,7 +147,7 @@ export default function ArtifactsPage() {
               <header className="artifact-preview-header">
                 <div><p className="section-label">{label(selected.type).toUpperCase()}</p><h2>{label(selected.type)}</h2><small>{new Date(`${selected.created_at}Z`).toLocaleString()}</small></div>
                 <div className="artifact-toolbar">
-                  <button onClick={async () => { await navigator.clipboard.writeText(selected.content_md); toast("Markdown copied", "success"); }}><Clipboard size={15} />Copy</button>
+                  <button onClick={() => copyMarkdown(selected.content_md)}><Clipboard size={15} />Copy</button>
                   <div className="artifact-downloads" aria-label="Download artifact in another format">
                     <span><Download size={14} />Download</span>
                     {downloadFormats.map((item) => (

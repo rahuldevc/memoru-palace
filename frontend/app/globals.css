@@ -266,3 +266,14 @@
 @media (prefers-reduced-motion: reduce) {
   .palace-atmosphere { opacity: 0.72; }
 }
+
+/* Connection, readiness and load-failure states. */
+.connection-pill.checking i,.connection-pill.offline i,.health-pill.idle i{background:var(--amber)}
+.connection-pill.offline i{background:var(--red)}
+.load-error{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* The source title is a button so the inspector opens from the keyboard. */
+.source-title{display:block;width:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+
+/* Dialogs take focus on opening; the card itself needs no ring. */
+.modal-card:focus{outline:none}

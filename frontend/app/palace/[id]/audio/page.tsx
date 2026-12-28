@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Headphones, Pause, Play, RefreshCw } from "lucide-react";
-import { api, generatedUrl, type AudioJob } from "@/lib/api";
+import { api, ApiError, generatedUrl, type AudioJob } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -32,21 +32,35 @@ export default function AudioPage() {
   useEffect(() => {
     if (selected?.status !== "generating") return;
     const id = selected.job_id;
+    let cancelled = false;
+    let failed = false;
     const timer = window.setInterval(async () => {
       try {
         const next = await api.getAudio(vaultId, id);
+        if (failed) {
+          failed = false;
+          setError("");
+        }
         setJobs((items) => [next, ...items.filter((item) => item.job_id !== id)]);
-        setSelected((current) => signature(current) === signature(next) ? current : next);
+        // A response that lands late must not pull the view back from another job.
+        setSelected((current) => current?.job_id !== id || signature(current) === signature(next) ? current : next);
         if (next.status !== "generating") {
           window.clearInterval(timer);
           toast(next.status === "ready" ? "Audio overview is ready" : "Audio generation failed", next.status === "ready" ? "success" : "error");
         }
       } catch (cause) {
+        if (cancelled) return;
         setError(cause instanceof Error ? cause.message : "Audio polling failed");
-        window.clearInterval(timer);
+        // Only a missing job is final; anything else is retried on the next tick.
+        if (cause instanceof ApiError && cause.status === 404) window.clearInterval(timer);
+        else failed = true;
       }
     }, 2000);
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      if (failed) setError("");
+    };
   }, [selected, toast, vaultId]);
 
   async function generate() {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   Bot,
@@ -13,7 +13,7 @@ import {
   Sparkles,
   User,
 } from "lucide-react";
-import { api, streamChat, type ChatMessage, type Citation } from "@/lib/api";
+import { api, ApiError, streamChat, type ChatMessage, type Citation } from "@/lib/api";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAppStore } from "@/store/useAppStore";
@@ -45,11 +45,24 @@ export default function ChatPage() {
   const ready = (documents[vaultId] ?? []).filter((doc) => doc.status === "ready").length;
 
   useEffect(() => { enterChatVault(vaultId); }, [enterChatVault, vaultId]);
-  useEffect(() => { api.listChatSessions(vaultId).then(setChatSessions).catch(() => {}); }, [setChatSessions, vaultId]);
+  const refreshSessions = useCallback(() => {
+    api.listChatSessions(vaultId)
+      .then((sessions) => {
+        // The store is shared, so another palace may be open by now.
+        if (useAppStore.getState().chatVaultId === vaultId) setChatSessions(sessions);
+      })
+      .catch(() => {});
+  }, [setChatSessions, vaultId]);
+  useEffect(() => { refreshSessions(); }, [refreshSessions]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages]);
 
+  // Stay inside the API's limits: 50 items of 1 to 20,000 characters each.
   const historyPayload = useMemo(
-    () => chatMessages.filter((message) => !message.failed && !message.streaming).map(({ role, content }) => ({ role, content })),
+    () => chatMessages
+      .filter((message) => !message.failed && !message.streaming && message.content)
+      .slice(-50)
+      // The second step drops half a surrogate pair left behind by the cut.
+      .map(({ role, content }) => ({ role, content: content.slice(0, 20_000).replace(/[\uD800-\uDBFF]$/, "") })),
     [chatMessages],
   );
 
@@ -63,6 +76,11 @@ export default function ChatPage() {
     addChatMessage(assistant);
     setChatDraft("");
     setSending(true);
+    // False once the user has switched palace or conversation while this was pending.
+    const stillOpen = () => {
+      const state = useAppStore.getState();
+      return state.chatVaultId === vaultId && state.chatMessages.some((message) => message.id === assistant.id);
+    };
     try {
       const done = await streamChat(
         vaultId,
@@ -78,9 +96,14 @@ export default function ChatPage() {
         grounded: done.grounded,
         streaming: false,
       });
-      setChatSessionId(done.session_id);
-      api.listChatSessions(vaultId).then(setChatSessions).catch(() => {});
+      if (stillOpen()) setChatSessionId(done.session_id);
+      refreshSessions();
     } catch (error) {
+      // Keep the session the backend already opened, so a retry continues it.
+      if (error instanceof ApiError && error.sessionId !== null) {
+        if (stillOpen()) setChatSessionId(error.sessionId);
+        refreshSessions();
+      }
       patchChatMessage(assistant.id, {
         content: error instanceof Error ? error.message : "Could not generate an answer",
         failed: true,
@@ -94,6 +117,7 @@ export default function ChatPage() {
   async function restoreSession(sessionId: number) {
     try {
       const detail = await api.getChatSession(vaultId, sessionId);
+      if (useAppStore.getState().chatVaultId !== vaultId) return;
       setChatSessionId(sessionId);
       setChatMessages(detail.messages.map((message) => ({
         id: String(message.id),
@@ -112,6 +136,16 @@ export default function ChatPage() {
       toast("Conversation restored", "success");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not restore chat", "error");
+    }
+  }
+
+  async function copyAnswer(text: string) {
+    try {
+      // navigator.clipboard is undefined outside HTTPS and localhost.
+      await navigator.clipboard.writeText(text);
+      toast("Answer copied", "success");
+    } catch {
+      toast("Could not copy. Select the text and copy it manually.", "error");
     }
   }
 
@@ -136,7 +170,7 @@ export default function ChatPage() {
           {chatMessages.map((message) => (
             <article className={`message ${message.role} ${message.grounded ? "grounded" : "general"} ${message.failed ? "failed" : ""}`} key={message.id}>
               <span className="avatar">{message.role === "user" ? <User /> : message.grounded ? <Sparkles /> : <Bot />}</span>
-              <div><header><strong>{message.role === "user" ? "You" : "Memory Palace"}</strong><time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></header><div className="message-copy">{message.streaming && !message.content ? <span className="typing"><i /><i /><i /></span> : renderCitations(message.content, message.citations, setCitation)}</div>{message.role === "assistant" && !message.streaming && <footer><span>{evidenceLabel(message)}</span><button onClick={async () => { await navigator.clipboard.writeText(message.content); toast("Answer copied", "success"); }}><Clipboard size={14} />Copy</button></footer>}</div>
+              <div><header><strong>{message.role === "user" ? "You" : "Memory Palace"}</strong><time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></header><div className="message-copy">{message.streaming && !message.content ? <span className="typing"><i /><i /><i /></span> : renderCitations(message.content, message.citations, setCitation)}</div>{message.role === "assistant" && !message.streaming && <footer><span>{evidenceLabel(message)}</span><button onClick={() => copyAnswer(message.content)}><Clipboard size={14} />Copy</button></footer>}</div>
             </article>
           ))}
           <div ref={endRef} />
@@ -165,11 +199,13 @@ export default function ChatPage() {
 }
 
 function makeMessage(role: "user" | "assistant", content: string, grounded: boolean, streaming = false): ChatMessage {
-  return { id: crypto.randomUUID(), role, content, citations: [], grounded, createdAt: new Date().toISOString(), streaming };
+  // Not crypto.randomUUID: it is missing when the app is opened over a LAN address.
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return { id, role, content, citations: [], grounded, createdAt: new Date().toISOString(), streaming };
 }
 
 function renderCitations(text: string, citations: Citation[], select: (citation: Citation) => void) {
-  const pattern = /(\[[^\]]+,\s*p\.\d+\])/g;
+  const pattern = /(\[(?:[^\[\]]|\[[^\[\]]*\])+?,\s*p\.\d+\])/g;
   return text.split(pattern).map((part, index) => {
     const citation = citations.find((item) => part === `[${item.filename}, p.${item.page_num}]`);
     return citation ? <button className="citation-chip" onClick={() => select(citation)} key={`${part}-${index}`}><Check size={13} />{citation.filename} · p.{citation.page_num}</button> : part;

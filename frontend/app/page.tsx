@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -32,9 +32,27 @@ export default function HomePage() {
   const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [connection, setConnection] = useState<"checking" | "online" | "offline">("checking");
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(
+    () =>
+      loadVaults().then(
+        () => setConnection("online"),
+        (error) => {
+          setLoadError(error instanceof Error ? error.message : "Could not load palaces");
+          setConnection("offline");
+        },
+      ),
+    [loadVaults],
+  );
+
   useEffect(() => {
-    loadVaults().catch((error) => toast(error.message, "error"));
-  }, [loadVaults, toast]);
+    void load();
+  }, [load]);
+
+  // An empty list only means "no palaces" once the backend has answered.
+  const unknownCount = connection !== "online" && !vaults.length;
 
   const visibleVaults = useMemo(
     () => vaults.filter((vault) => vault.name.toLowerCase().includes(search.toLowerCase())),
@@ -65,7 +83,7 @@ export default function HomePage() {
           <small>Spatial, source-aware learning</small>
         </Link>
         <div className="topbar-actions">
-          <span className="connection-pill"><i />Connected</span>
+          <span className={`connection-pill ${connection}`}><i />{connection === "online" ? "Connected" : connection === "offline" ? "Offline" : "Connecting…"}</span>
           <Link className="icon-button bare" href="/settings" aria-label="Settings"><Settings size={21} /></Link>
         </div>
       </nav>
@@ -88,7 +106,7 @@ export default function HomePage() {
       </header>
 
       <section className="capability-strip">
-        <article><Box /><div><strong>{String(vaults.length).padStart(2, "0")}</strong><span>Immersive palaces</span></div></article>
+        <article><Box /><div><strong>{unknownCount ? "—" : String(vaults.length).padStart(2, "0")}</strong><span>Immersive palaces</span></div></article>
         <article><MessageSquareText /><div><strong>Cited chat</strong><span>Sources or general AI</span></div></article>
         <article><BookOpen /><div><strong>Study artifacts</strong><span>Guides, FAQs, briefings</span></div></article>
         <article><Headphones /><div><strong>Multi-sensory</strong><span>Spatial, visual, audio</span></div></article>
@@ -105,9 +123,16 @@ export default function HomePage() {
 
       <section className="library-section">
         <div className="section-heading">
-          <div><p className="section-label">LIBRARY</p><h2>Your palaces</h2><span>{vaults.length} spaces ready to explore</span></div>
+          <div><p className="section-label">LIBRARY</p><h2>Your palaces</h2><span>{unknownCount ? "Palaces not loaded" : `${vaults.length} spaces ready to explore`}</span></div>
           <label className="search-input"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search palaces" /></label>
         </div>
+
+        {connection === "offline" && !vaultsLoading && (
+          <div className="error-banner load-error" role="alert">
+            <span>Could not load your palaces. {loadError}</span>
+            <button type="button" className="button secondary" onClick={() => void load()}>Retry</button>
+          </div>
+        )}
 
         {vaultsLoading ? <Spinner label="Loading palaces" /> : (
           <div className="vault-grid">
@@ -132,7 +157,7 @@ export default function HomePage() {
                 </button>
               </div>
             ))}
-            {!visibleVaults.length && (
+            {connection === "online" && !visibleVaults.length && (
               <button className="empty-card" onClick={() => setCreateOpen(true)}><Plus /><strong>{search ? "No matching palace" : "Create your first palace"}</strong><span>{search ? "Try another search." : "Add a source and begin exploring."}</span></button>
             )}
           </div>

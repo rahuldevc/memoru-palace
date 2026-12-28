@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { notFound, useParams, usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -21,7 +21,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { api, type DocumentContent, type PalaceDocument } from "@/lib/api";
+import { api, ApiError, type DocumentContent, type PalaceDocument } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 import { useToast } from "@/components/ui/ToastProvider";
 import { Modal } from "@/components/ui/Modal";
@@ -52,12 +52,21 @@ export function PalaceShell({ children }: { children: ReactNode }) {
   const [selectedSource, setSelectedSource] = useState<PalaceDocument | null>(null);
   const [sourceContent, setSourceContent] = useState<DocumentContent | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
+  const [missingVaultId, setMissingVaultId] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const sourceRequest = useRef(0);
+  const validVaultId = Number.isInteger(vaultId) && vaultId > 0;
 
   useEffect(() => {
+    if (!validVaultId) return;
     loadVaults().catch((error) => toast(error.message, "error"));
-    loadDocuments(vaultId).then((items) => !items.length && setUploaderOpen(true)).catch((error) => toast(error.message, "error"));
-  }, [loadDocuments, loadVaults, toast, vaultId]);
+    loadDocuments(vaultId)
+      .then((items) => !items.length && setUploaderOpen(true))
+      .catch((error) => {
+        if (error instanceof ApiError && error.status === 404) setMissingVaultId(vaultId);
+        else toast(error.message, "error");
+      });
+  }, [loadDocuments, loadVaults, toast, validVaultId, vaultId]);
 
   const activeJobs = docs.some((document) => document.status === "queued" || document.status === "processing");
   useEffect(() => {
@@ -74,15 +83,17 @@ export function PalaceShell({ children }: { children: ReactNode }) {
   async function uploadFiles(files: File[]) {
     if (!files.length) return;
     setUploading(true);
-    try {
-      for (const file of files) await api.uploadDocument(vaultId, file);
-      await loadDocuments(vaultId);
-      toast(`${files.length} source${files.length === 1 ? "" : "s"} queued`, "success");
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Upload failed", "error");
-    } finally {
-      setUploading(false);
+    const failures: string[] = [];
+    // One rejected file must not stop the rest or hide the ones already queued.
+    for (const file of files) {
+      try {
+        await api.uploadDocument(vaultId, file);
+      } catch (error) {
+        failures.push(`${file.name}: ${error instanceof Error ? error.message : "Upload failed"}`);
+      }
     }
+    await reportQueued(files.length - failures.length, "source", failures);
+    setUploading(false);
   }
 
   async function addYouTube(event: React.FormEvent) {
@@ -90,16 +101,28 @@ export function PalaceShell({ children }: { children: ReactNode }) {
     const urls = youtubeUrl.split(/\s+/).map((url) => url.trim()).filter(Boolean);
     if (!urls.length) return;
     setUploading(true);
+    const results = await Promise.allSettled(urls.map((url) => api.ingestYouTube(vaultId, url)));
+    const failedUrls: string[] = [];
+    const failures: string[] = [];
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") return;
+      failedUrls.push(urls[index]);
+      failures.push(`${urls[index]}: ${result.reason instanceof Error ? result.reason.message : "YouTube ingestion failed"}`);
+    });
+    // Keep only the failures, so retrying does not queue the others twice.
+    setYoutubeUrl(failedUrls.join("\n"));
+    await reportQueued(urls.length - failures.length, "YouTube video", failures);
+    setUploading(false);
+  }
+
+  async function reportQueued(queued: number, noun: string, failures: string[]) {
     try {
-      await Promise.all(urls.map((url) => api.ingestYouTube(vaultId, url)));
-      setYoutubeUrl("");
       await loadDocuments(vaultId);
-      toast(`${urls.length} YouTube ${urls.length === 1 ? "video" : "videos"} queued`, "success");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "YouTube ingestion failed", "error");
-    } finally {
-      setUploading(false);
+      toast(error instanceof Error ? error.message : "Could not refresh sources", "error");
     }
+    if (queued) toast(`${queued} ${noun}${queued === 1 ? "" : "s"} queued`, "success");
+    failures.forEach((failure) => toast(failure, "error"));
   }
 
   async function removeSource(document: PalaceDocument) {
@@ -114,17 +137,34 @@ export function PalaceShell({ children }: { children: ReactNode }) {
   }
 
   async function inspectSource(document: PalaceDocument) {
+    // A slower, earlier request must not fill the dialog of a later selection.
+    const request = ++sourceRequest.current;
     setSelectedSource(document);
     setSourceContent(null);
     setSourceLoading(true);
     try {
-      setSourceContent(await api.getDocumentContent(vaultId, document.id));
+      const content = await api.getDocumentContent(vaultId, document.id);
+      if (request === sourceRequest.current) setSourceContent(content);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not load source", "error");
+      if (request === sourceRequest.current) toast(error instanceof Error ? error.message : "Could not load source", "error");
     } finally {
-      setSourceLoading(false);
+      if (request === sourceRequest.current) setSourceLoading(false);
     }
   }
+
+  async function renameVault() {
+    const name = prompt("Rename palace", vault?.name);
+    if (!name?.trim()) return;
+    try {
+      await api.renameVault(vaultId, name.trim());
+      await loadVaults();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Rename failed", "error");
+    }
+  }
+
+  // Renders app/not-found.tsx, which links back to the palace list.
+  if (!validVaultId || missingVaultId === vaultId) notFound();
 
   const base = `/palace/${vaultId}`;
   return (
@@ -132,7 +172,7 @@ export function PalaceShell({ children }: { children: ReactNode }) {
       {mobileOpen && <button className="mobile-scrim" onClick={() => setMobileOpen(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-brand"><Link href="/">Memory Palace</Link><button className="icon-button desktop-only" onClick={() => setCollapsed(!collapsed)}><ChevronLeft className={collapsed ? "rotate" : ""} size={18} /></button><button className="icon-button mobile-only" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
-        <div className="vault-identity"><span>{vault?.name?.[0]?.toUpperCase() ?? "P"}</span><div><small>PALACE</small><strong>{vault?.name ?? "Loading…"}</strong></div><button className="icon-button" onClick={async () => { const name = prompt("Rename palace", vault?.name); if (name?.trim()) { await api.renameVault(vaultId, name.trim()); await loadVaults(); } }}><Pencil size={15} /></button></div>
+        <div className="vault-identity"><span>{vault?.name?.[0]?.toUpperCase() ?? "P"}</span><div><small>PALACE</small><strong>{vault?.name ?? "Loading…"}</strong></div><button className="icon-button" onClick={renameVault} aria-label="Rename palace"><Pencil size={15} /></button></div>
         <nav className="sidebar-nav">
           {navItems.map(([suffix, label, Icon]) => {
             const href = `${base}${suffix}`;
@@ -148,15 +188,29 @@ export function PalaceShell({ children }: { children: ReactNode }) {
             {documentsLoading[vaultId] && !docs.length ? <Spinner /> : visibleDocuments.map((document) => (
               <div className="source-row" key={document.id} onClick={() => inspectSource(document)}>
                 <span className={`file-badge ${document.source_type}`}>{document.source_type === "youtube" ? "YT" : document.filename.split(".").pop()?.slice(0, 4).toUpperCase()}</span>
-                <div><strong>{document.filename}</strong><small className={document.status}><i />{document.status}{document.page_count ? ` · ${document.page_count}p` : ""}</small>{document.error_message && <em title={document.error_message}>{document.error_message}</em>}</div>
-                <button onClick={(event) => { event.stopPropagation(); removeSource(document); }} disabled={document.status === "queued" || document.status === "processing"}><Trash2 size={14} /></button>
+                <div><button type="button" className="source-title" title={document.filename}><strong>{document.filename}</strong></button><small className={document.status}><i />{document.status}{document.page_count ? ` · ${document.page_count}p` : ""}</small>{document.error_message && <em title={document.error_message}>{document.error_message}</em>}</div>
+                <button onClick={(event) => { event.stopPropagation(); removeSource(document); }} disabled={document.status === "queued" || document.status === "processing"} aria-label={`Delete ${document.filename}`}><Trash2 size={14} /></button>
               </div>
             ))}
             {!documentsLoading[vaultId] && !visibleDocuments.length && <p className="empty-copy">No sources yet.</p>}
           </div>
           <button className="add-source" onClick={() => setUploaderOpen(!uploaderOpen)}><Plus size={15} /><span>{uploaderOpen ? "Hide uploader" : "Add source"}</span></button>
-          {uploaderOpen && <div className="uploader-panel">
-            <input ref={fileInput} hidden type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt" onChange={(event) => uploadFiles(Array.from(event.target.files ?? []))} />
+          {uploaderOpen && <div
+            className="uploader-panel"
+            // On the panel, not the button: a disabled button receives no drop, and an unhandled one opens the file.
+            onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              if (!uploading) void uploadFiles(Array.from(event.dataTransfer.files));
+            }}
+          >
+            <input ref={fileInput} hidden type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt" onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              // Reset so that choosing the same file again fires another change event.
+              event.target.value = "";
+              void uploadFiles(files);
+            }} />
             <button className="drop-button" onClick={() => fileInput.current?.click()} disabled={uploading}><Upload size={20} /><strong>{uploading ? "Working…" : "Drop files or browse"}</strong><small>PDF, DOCX, MD, TXT · 50 MB max</small></button>
             <div className="or-divider">or</div>
             <form onSubmit={addYouTube} className="youtube-form"><label>YouTube URLs <small>one per line</small></label><div><textarea rows={3} value={youtubeUrl} onChange={(event) => setYoutubeUrl(event.target.value)} placeholder={'https://youtube.com/watch?v=…\nhttps://youtu.be/…'} /><button disabled={uploading}>Queue</button></div></form>
