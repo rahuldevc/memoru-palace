@@ -270,7 +270,9 @@ def segments_to_source_units(
 
 
 def _clean_title(title: str) -> str:
+    # The title becomes the citation filename, and "[...]" delimits a citation.
     cleaned = " ".join(title.replace("\x00", " ").split()).strip()
+    cleaned = cleaned.translate(str.maketrans("[]", "()"))
     return cleaned[:240] or "YouTube video"
 
 

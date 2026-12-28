@@ -19,6 +19,7 @@ from db.database import (
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from models.schemas import ChatRequest, ChatResponse, ChatSessionDetail, ChatSessionRead
+from services.artifacts import CITATION_PATTERN, expand_grouped_citations
 from services.demo_cache import get_demo_response
 from services.extractive import extractive_points
 from services.llm import (
@@ -34,16 +35,39 @@ from services.showcase import showcase_answer
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
-CITATION_PATTERN = re.compile(
-    r"\[(?P<filename>[^\[\]]+?),\s*(?:p\.?|page)\s*(?P<page>\d+)\]",
-    re.IGNORECASE,
-)
+# Broad on purpose: it only earns a failed answer a second model call.
 SYNTHESIS_QUERY_PATTERN = re.compile(
     r"\b(key concepts?|main (?:ideas?|themes?|points?)|summari[sz]e|summary|overview|"
     r"what (?:is|was|are|were) (?:covered|discussed)|takeaways?|"
     r"what (?:is|was) (?:this|the) (?:source|document|video) about|"
     r"what (?:does|is) (?:this|the) (?:source|document|video|topic) focus(?:ed)? on|"
     r"topic focus(?:ed)? on)\b",
+    re.IGNORECASE,
+)
+# The local excerpt fallback ignores what was asked, so it is limited to questions that
+# are wholly about the sources. "Summarize the French Revolution" must stay a refusal.
+_SOURCE_REF = (
+    r"(?:(?:(?:the|this|these|that|those|my|our|all|of|a|an|whole|entire|uploaded|indexed|"
+    r"added|source)\s+)*(?:sources?|documents?|videos?|files?|uploads?|material|notes|text|"
+    r"content|lectures?|pdfs?|transcripts?)|this|these|it|them|everything)"
+)
+_KEY_POINTS = (
+    r"(?:(?:the|some)\s+)?(?:key\s+(?:concepts?|ideas?|points?|takeaways?|findings?)|"
+    r"main\s+(?:ideas?|themes?|points?|concepts?|topics?|arguments?|takeaways?)|takeaways?)"
+)
+_OF_SOURCE = rf"(?:\s+(?:(?:covered|discussed)\s+)?(?:of|in|from|for)\s+{_SOURCE_REF})?"
+SOURCE_OVERVIEW_PATTERN = re.compile(
+    r"^\W*(?:(?:please|can you|could you)\s+)*(?:"
+    rf"(?:summari[sz]e|recap)(?:\s+(?:{_SOURCE_REF}|{_KEY_POINTS}{_OF_SOURCE}))?"
+    r"|(?:(?:give|show|write|provide)\s+(?:me\s+)?)?(?:(?:a|an|the)\s+)?"
+    rf"(?:(?:brief|short|quick|high[- ]level)\s+)?(?:summary|overview){_OF_SOURCE}"
+    rf"|(?:(?:what\s+(?:is|are|were)|list|give me|show me|tell me)\s+)?{_KEY_POINTS}{_OF_SOURCE}"
+    rf"|what\s+(?:is|are|was|were)\s+{_SOURCE_REF}\s+about"
+    rf"|what\s+(?:is|are|was|were)\s+(?:covered|discussed){_OF_SOURCE}"
+    rf"|what\s+(?:topics?\s+)?(?:do|does|is|are)\s+{_SOURCE_REF}\s+"
+    r"(?:cover|discuss|focus(?:ed|es)?(?:\s+on)?)"
+    rf"|what\s+(?:is|was)\s+(?:the\s+)?(?:main\s+)?topic(?:\s+focus(?:ed)?)?{_OF_SOURCE}"
+    r")(?:\s+please)?[\s.?!]*$",
     re.IGNORECASE,
 )
 # Workspace navigation help, not a content question. Kept deliberately narrow: an
@@ -81,13 +105,13 @@ async def chat_with_vault(vault_id: int, payload: ChatRequest) -> dict:
     if get_vault(vault_id) is None:
         raise HTTPException(status_code=404, detail="Vault not found")
 
-    session_id, is_new_session = _resolve_session(vault_id, payload.session_id)
-    if is_new_session:
-        for history_item in payload.chat_history:
-            add_message(session_id, history_item.role, history_item.content)
-    add_message(session_id, "user", payload.query)
+    # Reject a foreign session now, but record nothing until the request can be served:
+    # a configuration error must not leave an unanswered conversation in history.
+    if payload.session_id is not None:
+        _resolve_session(vault_id, payload.session_id)
 
     if SOURCE_ACCESS_PATTERN.search(payload.query):
+        session_id = _open_session(vault_id, payload)
         add_message(
             session_id,
             "assistant",
@@ -103,19 +127,22 @@ async def chat_with_vault(vault_id: int, payload: ChatRequest) -> dict:
             "grounded": False,
         }
 
-    showcase = showcase_answer(vault_id, payload.query)
+    showcase = showcase_answer(vault_id, payload.query) if payload.grounded else None
     if showcase:
+        session_id = _open_session(vault_id, payload)
         add_message(session_id, "assistant", showcase["answer"], citations=showcase["citations"])
         return {**showcase, "session_id": session_id, "grounded": True}
 
-    cached = get_demo_response(payload.query)
+    cached = get_demo_response(payload.query) if payload.grounded else None
     if cached:
+        session_id = _open_session(vault_id, payload)
         add_message(session_id, "assistant", cached["answer"], citations=cached["citations"])
         return {**cached, "session_id": session_id}
 
     try:
         if not payload.grounded:
             llm = get_llm_service()
+            session_id = _open_session(vault_id, payload)
             history = [item.model_dump() for item in payload.chat_history]
             answer = await llm.answer_general(payload.query, history)
             add_message(
@@ -140,18 +167,19 @@ async def chat_with_vault(vault_id: int, payload: ChatRequest) -> dict:
             payload.query,
             top_k=5,
         )
+        llm = get_llm_service() if chunks else None
+        session_id = _open_session(vault_id, payload)
 
         if not chunks:
             answer, citations = NOT_FOUND_RESPONSE, []
         else:
-            llm = get_llm_service()
             raw_answer = await llm.answer(payload.query, chunks)
             answer, citations = finalize_grounded_answer(raw_answer, chunks)
             if _should_retry_grounding(payload.query, raw_answer, answer):
                 logger.info("grounding_retry vault_id=%s mode=chat", vault_id)
                 retried = await llm.answer(_grounding_retry_query(payload.query), chunks)
                 answer, citations = finalize_grounded_answer(retried, chunks)
-            if answer == NOT_FOUND_RESPONSE and SYNTHESIS_QUERY_PATTERN.search(payload.query):
+            if answer == NOT_FOUND_RESPONSE and SOURCE_OVERVIEW_PATTERN.search(payload.query):
                 logger.info("grounding_local_synthesis vault_id=%s mode=chat", vault_id)
                 answer, citations = _local_synthesis_answer(chunks)
     except LLMConfigurationError as exc:
@@ -211,13 +239,11 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
 
     if get_vault(vault_id) is None:
         raise HTTPException(status_code=404, detail="Vault not found")
-    session_id, is_new_session = _resolve_session(vault_id, payload.session_id)
-    if is_new_session:
-        for history_item in payload.chat_history:
-            add_message(session_id, history_item.role, history_item.content)
-    add_message(session_id, "user", payload.query)
+    if payload.session_id is not None:
+        _resolve_session(vault_id, payload.session_id)
 
     if SOURCE_ACCESS_PATTERN.search(payload.query):
+        session_id = _open_session(vault_id, payload)
         add_message(
             session_id,
             "assistant",
@@ -247,6 +273,7 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
             general_llm = get_llm_service()
         except LLMConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        session_id = _open_session(vault_id, payload)
         history = [item.model_dump() for item in payload.chat_history]
 
         async def general_events():
@@ -281,16 +308,18 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
                     {
                         "message": "Gemini rate limit reached.",
                         "retry_after": exc.retry_after_seconds,
+                        "session_id": session_id,
                     },
                 )
             except Exception as exc:
                 logger.exception("General AI chat failed for vault_id=%s", vault_id)
-                yield _sse("error", {"message": safe_error_text(exc)})
+                yield _sse("error", {"message": safe_error_text(exc), "session_id": session_id})
 
         return StreamingResponse(general_events(), media_type="text/event-stream")
 
     showcase = showcase_answer(vault_id, payload.query)
     if showcase:
+        session_id = _open_session(vault_id, payload)
         add_message(session_id, "assistant", showcase["answer"], citations=showcase["citations"])
 
         async def showcase_events():
@@ -305,6 +334,7 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
 
     cached = get_demo_response(payload.query)
     if cached:
+        session_id = _open_session(vault_id, payload)
         add_message(session_id, "assistant", cached["answer"], citations=cached["citations"])
 
         async def cached_events():
@@ -328,6 +358,7 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
         llm = get_llm_service() if chunks else None
     except LLMConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    session_id = _open_session(vault_id, payload)
 
     async def events():
         try:
@@ -344,7 +375,7 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
             if (
                 answer == NOT_FOUND_RESPONSE
                 and chunks
-                and SYNTHESIS_QUERY_PATTERN.search(payload.query)
+                and SOURCE_OVERVIEW_PATTERN.search(payload.query)
             ):
                 logger.info("grounding_local_synthesis vault_id=%s mode=stream", vault_id)
                 answer, citations = _local_synthesis_answer(chunks)
@@ -374,11 +405,12 @@ async def stream_chat_with_vault(vault_id: int, payload: ChatRequest) -> Streami
                 {
                     "message": "Gemini rate limit reached.",
                     "retry_after": exc.retry_after_seconds,
+                    "session_id": session_id,
                 },
             )
         except Exception as exc:
             logger.exception("Streaming chat failed for vault_id=%s", vault_id)
-            yield _sse("error", {"message": safe_error_text(exc)})
+            yield _sse("error", {"message": safe_error_text(exc), "session_id": session_id})
 
     return StreamingResponse(
         events(),
@@ -471,6 +503,7 @@ def finalize_grounded_answer(answer: str, chunks: list[dict]) -> tuple[str, list
 
     if answer.strip() == NOT_FOUND_RESPONSE:
         return NOT_FOUND_RESPONSE, []
+    answer = expand_grouped_citations(answer)
 
     available: dict[tuple[str, int], tuple[str, int]] = {}
     for chunk in chunks:
@@ -498,6 +531,17 @@ def finalize_grounded_answer(answer: str, chunks: list[dict]) -> tuple[str, list
         return f"[{filename}, p.{page_num}]"
 
     return CITATION_PATTERN.sub(canonical_marker, answer), citations
+
+
+def _open_session(vault_id: int, payload: ChatRequest) -> int:
+    """Create or reuse the conversation and record the incoming question in it."""
+
+    session_id, is_new_session = _resolve_session(vault_id, payload.session_id)
+    if is_new_session:
+        for history_item in payload.chat_history:
+            add_message(session_id, history_item.role, history_item.content)
+    add_message(session_id, "user", payload.query)
+    return session_id
 
 
 def _resolve_session(vault_id: int, requested_session_id: int | None) -> tuple[int, bool]:

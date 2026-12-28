@@ -13,8 +13,17 @@ from services.retriever import HybridRetriever, get_retriever
 
 ARTIFACT_TYPES = {"study_guide", "faq", "briefing"}
 logger = logging.getLogger(__name__)
+# A filename may carry one level of square brackets ("Lecture 1 [HD]"), which video
+# titles often do.
 CITATION_PATTERN = re.compile(
-    r"\[(?P<filename>[^\[\]]+?),\s*(?:p\.?|page)\s*(?P<page>\d+)\]",
+    r"\[(?P<filename>(?:[^\[\]]|\[[^\[\]]*\])+?),\s*(?:p\.?|page)\s*(?P<page>\d+)\]",
+    re.IGNORECASE,
+)
+_BRACKETED_PATTERN = re.compile(r"\[(?P<body>(?:[^\[\]]|\[[^\[\]]*\])+)\]")
+_PAGE_REF = r"(?:p\.?|page)\s*\d+"
+# One "filename, p.1, p.2" run inside a bracket that may hold several of them.
+_GROUP_ITEM_PATTERN = re.compile(
+    rf"\s*(?P<filename>.+?),\s*(?P<pages>{_PAGE_REF}(?:\s*[,;]\s*{_PAGE_REF})*)\s*(?:[,;]|$)",
     re.IGNORECASE,
 )
 
@@ -167,6 +176,27 @@ def _citation_key(filename: str, page_num: int | str) -> tuple[str, int]:
     return " ".join(normalized.split()).strip().casefold(), int(page_num)
 
 
+def expand_grouped_citations(text: str) -> str:
+    """Split "[a.pdf, p.1; p.2]" into one marker per page so each is validated."""
+
+    def expand(match: re.Match) -> str:
+        body = match.group("body")
+        markers: list[str] = []
+        position = 0
+        while position < len(body):
+            item = _GROUP_ITEM_PATTERN.match(body, position)
+            if item is None:
+                return match.group(0)
+            filename = item.group("filename").strip()
+            markers.extend(
+                f"[{filename}, p.{page}]" for page in re.findall(r"\d+", item.group("pages"))
+            )
+            position = item.end()
+        return " ".join(markers) if len(markers) > 1 else match.group(0)
+
+    return _BRACKETED_PATTERN.sub(expand, text)
+
+
 def validate_artifact_citations(content: str, chunks: list[dict]) -> str:
     """Validate every citation and return canonicalized Markdown."""
 
@@ -182,6 +212,7 @@ def validate_artifact_citations(content: str, chunks: list[dict]) -> str:
         page_num = int(metadata["page_num"])
         available[_citation_key(filename, page_num)] = (filename, page_num)
 
+    content = expand_grouped_citations(content)
     matches = list(CITATION_PATTERN.finditer(content))
     if not matches:
         raise ArtifactGenerationError("Gemini returned an artifact without resolvable citations")
