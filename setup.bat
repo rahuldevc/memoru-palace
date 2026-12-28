@@ -65,9 +65,9 @@ echo.
 echo ==================================================
 echo Setup complete. The project is isolated in .venv.
 echo Timestamped log: logs\memory_palace.log
-echo 1. Add GEMINI_API_KEY to .env
-echo 2. Run start.bat
-echo 3. Open http://localhost:3000
+echo 1. Run start.bat
+echo 2. Open http://localhost:3000
+echo 3. In Settings, add your AI provider key and type a model name
 echo ==================================================
 echo.
 if defined MEMORY_PALACE_AUTO_START (
@@ -83,5 +83,5 @@ if errorlevel 2 (
 )
 echo.
 echo Launching start.bat...
-call start.bat
+call "%~dp0start.bat"
 endlocal

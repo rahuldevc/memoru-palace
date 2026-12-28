@@ -5,7 +5,7 @@ cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo .venv is missing. Running the main setup first...
   set MEMORY_PALACE_AUTO_START=1
-  call setup.bat --cpu
+  call "%~dp0setup.bat" --cpu
   if errorlevel 1 exit /b 1
 )
 

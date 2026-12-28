@@ -72,6 +72,8 @@ setup_kokoro.bat
 python verify.py
 ```
 
+On Windows, you can run `verify.bat` instead.
+
 The verification command uses the repository virtual environment and runs backend tests, static checks, and available JavaScript checks.
 
 ## Main directories

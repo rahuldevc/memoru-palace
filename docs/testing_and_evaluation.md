@@ -6,7 +6,9 @@
 python verify.py
 ```
 
-The command locates `.venv` and runs:
+On Windows, you can run `verify.bat` instead.
+
+The command checks the required tools and configuration, then runs:
 
 ```text
 python -m ruff check backend tests
@@ -43,16 +45,6 @@ The current suite contains 64 automated tests covering ingestion, retrieval, pro
 ```
 
 Windows uses `.venv\Scripts\python.exe`.
-
-## Real local pipeline smoke test
-
-```bash
-.venv/bin/python backend/scripts/verify_week1.py /path/to/file.pdf \
-  --vault-id 101 \
-  --query "What is the main conclusion?"
-```
-
-This performs parse → chunk → embed → Chroma upsert → semantic query and fails if citation metadata disappears.
 
 ## Evaluation dataset
 

@@ -124,6 +124,8 @@ The launcher starts Next.js on port 3000 and FastAPI on port 8000, waits for bot
 python verify.py
 ```
 
+On Windows, you can run `verify.bat` instead.
+
 This runs Ruff, pytest, Next.js TypeScript checking, ESLint, and a production frontend build.
 
 Verify system tools separately:

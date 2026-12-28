@@ -1,9 +1,10 @@
-"""Run project verification using .venv, never the global Python environment."""
+"""Run every project check using .venv and report one line per check."""
 
 from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,26 @@ from services.logging_config import configure_logging  # noqa: E402
 configure_logging()
 logger = logging.getLogger("verification")
 
+CORE_MODULES = (
+    "fastapi",
+    "uvicorn",
+    "chromadb",
+    "sentence_transformers",
+    "whisper",
+    "fitz",
+    "docx",
+    "pptx",
+    "reportlab",
+)
+PROVIDER_KEYS = {
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "xai": "XAI_API_KEY",
+}
+results: list[str] = []
+
 
 def venv_python() -> Path:
     return (
@@ -28,46 +49,37 @@ def venv_python() -> Path:
     )
 
 
-def main() -> None:
-    logger.info("verification_started interpreter=%s", sys.executable)
-    python = venv_python()
-    if not python.is_file():
-        logger.error("verification_venv_missing path=%s", python)
-        raise SystemExit("Create .venv first with Python 3.11: python3.11 setup_venv.py")
+def report(status: str, message: str, output: str = "") -> None:
+    results.append(status)
+    print(f"[{status}] {message}")
+    for line in output.strip().splitlines()[-30:]:
+        print(f"    {line}")
+    print(end="", flush=True)
+    logger.info("verification_check status=%s check=%s", status, message)
 
-    commands = [
-        [str(python), "-m", "ruff", "check", "backend", "tests"],
-        [str(python), "-m", "pytest", "-q"],
-    ]
-    if shutil_which("npm") and shutil_which("node"):
-        commands.extend(
-            [
-                npm_command(["--prefix", "frontend", "run", "typecheck"]),
-                npm_command(["--prefix", "frontend", "run", "lint"]),
-                npm_command(["--prefix", "frontend", "run", "build"]),
-            ]
+
+def run(command: list[str]) -> tuple[bool, str]:
+    logger.info("verification_command_start command=%s", " ".join(command))
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
-
-    for command in commands:
-        display_command = " ".join(command)
-        print("+", display_command)
-        logger.info("verification_command_start command=%s", display_command)
-        result = subprocess.run(command, cwd=ROOT, check=False)
-        if result.returncode:
-            logger.error(
-                "verification_command_failed command=%s exit_code=%s",
-                display_command,
-                result.returncode,
-            )
-            raise subprocess.CalledProcessError(result.returncode, command)
-        logger.info("verification_command_complete command=%s", display_command)
-    logger.info("verification_complete")
-    print("All available verification checks passed.")
+    except OSError as exc:
+        return False, str(exc)
+    return result.returncode == 0, result.stdout
 
 
 def npm_command(args: list[str]) -> list[str]:
-    npm = shutil_which("npm")
-    node = shutil_which("node")
+    npm = shutil.which("npm")
+    node = shutil.which("node")
     if not npm or not node:
         raise RuntimeError("Node.js/npm is unavailable")
     npm_cli = Path(npm).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
@@ -85,11 +97,124 @@ def npm_command(args: list[str]) -> list[str]:
     return [npm, *args]
 
 
-def shutil_which(command: str) -> str | None:
-    # Avoid importing project dependencies before executing inside .venv.
-    import shutil
+def read_env(path: Path) -> dict[str, str]:
+    values = {}
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        name, separator, value = line.strip().removeprefix("export ").partition("=")
+        if not separator or name.startswith("#"):
+            continue
+        value = value.strip()
+        if value[:1] in ("'", '"'):
+            value = value[1:].partition(value[0])[0]
+        elif value.startswith("#"):
+            value = ""
+        else:
+            value = value.split(" #")[0].strip()
+        values[name.strip()] = value
+    return values
 
-    return shutil.which(command)
+
+def check_python() -> None:
+    python = str(venv_python())
+    ok, output = run([python, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
+    if ok and output.strip() == "3.11":
+        report("PASS", "Python 3.11 virtual environment")
+    else:
+        report("FAIL", "Python 3.11 virtual environment (run setup.bat / setup.sh)", output)
+
+    probe = (
+        "from importlib.util import find_spec; "
+        f"print(' '.join(m for m in {CORE_MODULES!r} if find_spec(m) is None))"
+    )
+    ok, output = run([python, "-c", probe])
+    if ok and not output.strip():
+        report("PASS", "Core Python modules")
+    else:
+        report("FAIL", "Core Python modules are missing (run setup.bat / setup.sh)", output)
+
+
+def check_node() -> None:
+    node = shutil.which("node")
+    ok, output = run([node, "--version"]) if node else (False, "node was not found on PATH")
+    major = output.strip().lstrip("v").split(".")[0]
+    if ok and major.isdigit() and int(major) >= 20:
+        report("PASS", f"Node.js {output.strip()}")
+    else:
+        report("FAIL", "Node.js 20 or newer", output)
+
+    try:
+        ok, output = run(npm_command(["--version"]))
+    except RuntimeError as exc:
+        ok, output = False, str(exc)
+    if ok:
+        report("PASS", "npm")
+    else:
+        report("FAIL", "npm", output)
+
+    if (ROOT / "frontend" / "node_modules" / "next").is_dir():
+        report("PASS", "Frontend dependencies")
+    else:
+        report("FAIL", "Frontend dependencies are missing (run setup.bat / setup.sh)")
+
+
+def check_tools_and_config() -> None:
+    for tool, purpose in (("ffmpeg", "YouTube and audio"), ("tesseract", "scanned PDFs")):
+        if shutil.which(tool):
+            report("PASS", tool)
+        else:
+            report("WARN", f"{tool} is not on PATH; {purpose} need it")
+
+    env_path = ROOT / ".env"
+    values = {}
+    if env_path.is_file():
+        values = read_env(env_path)
+        report("PASS", ".env exists")
+    else:
+        report("WARN", ".env is missing; copy .env.example to .env")
+
+    settings = {**values, **os.environ}
+    provider = settings.get("AI_PROVIDER", "gemini").lower()
+    key_name = PROVIDER_KEYS.get(provider)
+    if provider == "codex":
+        report("PASS", "AI provider codex needs no API key")
+    elif not key_name:
+        report("WARN", "AI_PROVIDER is not a supported provider")
+    elif settings.get(key_name):
+        report("PASS", f"{key_name} is set")
+    else:
+        report("WARN", f"{key_name} is not set; AI answers will not work")
+
+
+def check_code() -> None:
+    python = str(venv_python())
+    tools = (("Ruff", ["ruff", "check", "backend", "tests"]), ("Pytest", ["pytest", "-q"]))
+    for name, args in tools:
+        ok, output = run([python, "-m", *args])
+        report("PASS" if ok else "FAIL", name, "" if ok else output)
+
+    for script in ("typecheck", "lint", "build"):
+        try:
+            ok, output = run(npm_command(["--prefix", "frontend", "run", script]))
+        except RuntimeError as exc:
+            ok, output = False, str(exc)
+        report("PASS" if ok else "FAIL", f"Frontend {script}", "" if ok else output)
+
+
+def main() -> None:
+    # Tool output may contain characters the Windows console cannot encode.
+    sys.stdout.reconfigure(errors="replace")
+    logger.info("verification_started interpreter=%s", sys.executable)
+    check_python()
+    check_node()
+    check_tools_and_config()
+    check_code()
+    failed = results.count("FAIL")
+    print(
+        f"\n{results.count('PASS')} passed, {results.count('WARN')} warnings, {failed} failed."
+    )
+    logger.info("verification_complete failed=%s", failed)
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

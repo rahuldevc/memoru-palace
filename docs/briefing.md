@@ -74,7 +74,8 @@ Secrets are written only to the local `.env`, are masked in the UI, and are reda
 | `setup_kokoro.bat` | Installs optional Kokoro local TTS. |
 | `start.bat` / `start.sh` | Starts FastAPI with the project virtual environment. |
 | `run.py` | Enforces `.venv` and launches Uvicorn. |
-| `verify.py` | Runs Ruff, pytest, and available JavaScript checks. |
+| `verify.py` | Checks tools and configuration, then runs Ruff, pytest, and the frontend checks. |
+| `verify.bat` | Windows shortcut for `verify.py`. |
 | `log_event.py` | Writes one sanitized timestamped event to the combined log. |
 | `.env` | Local secrets and configuration; never commit it. |
 | `.env.example` | Safe configuration template. |

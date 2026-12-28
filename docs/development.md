@@ -106,10 +106,11 @@ After changing dependencies, recreate `.venv` and run the full suite. YouTube ex
 python verify.py
 ```
 
+On Windows, you can run `verify.bat` instead.
+
 Additional checks:
 
 ```bash
-.venv/bin/python backend/scripts/verify_week1.py sample.pdf --vault-id 1
 .venv/bin/python backend/scripts/benchmark_pipeline.py
 .venv/bin/python backend/scripts/evaluate_rag.py --retrieval-only
 ```

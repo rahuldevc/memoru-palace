@@ -12,6 +12,7 @@ def test_cross_platform_venv_setup_and_start_files_exist():
         "setup_venv.py",
         "run.py",
         "verify.py",
+        "verify.bat",
         "setup.sh",
         "start.sh",
         "setup.bat",
@@ -46,10 +47,11 @@ def test_windows_setup_creates_venv_before_installing_dependencies():
     assert setup_script.index('"--prefix"') < setup_script.index(
         '"install"', setup_script.index("npm_args")
     )
-    assert "call setup.bat" in start_batch
+    assert 'call "%~dp0setup.bat"' in start_batch
     assert "npm run dev" in start_batch
     assert "Start-Process 'http://localhost:3000'" in start_batch
-    assert '".venv\\Scripts\\python.exe" run.py %*' in start_batch
+    assert 'set "API_ARGS=%*"' in start_batch
+    assert '".venv\\Scripts\\python.exe" run.py %API_ARGS%' in start_batch
 
 
 def test_env_paths_match_root_launcher_working_directory():

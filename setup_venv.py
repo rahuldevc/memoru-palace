@@ -195,7 +195,7 @@ def main() -> None:
 
     logger.info("setup_complete venv=%s", VENV_DIR)
     print("\nVirtual environment is ready.")
-    print("Add GEMINI_API_KEY to .env, then start with:")
+    print("Start the app, then add your AI provider key and model name in Settings:")
     print("  python run.py")
 
 
