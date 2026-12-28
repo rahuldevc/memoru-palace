@@ -210,10 +210,23 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public retryAfter: number | null = null,
+    public sessionId: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+// FastAPI sends a string detail, or a list of {loc, msg} for validation errors.
+function errorDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail) return detail;
+  if (!Array.isArray(detail) || !detail.length) return fallback;
+  return detail
+    .map((item: { loc?: (string | number)[]; msg?: string }) => {
+      const field = item.loc?.[item.loc.length - 1];
+      return field === undefined ? `${item.msg}` : `${field}: ${item.msg}`;
+    })
+    .join("; ");
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -231,7 +244,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let detail = `Request failed with status ${response.status}`;
     try {
       const payload = await response.json();
-      if (typeof payload.detail === "string") detail = payload.detail;
+      detail = errorDetail(payload.detail, detail);
     } catch {
       // Keep the HTTP fallback.
     }
@@ -330,9 +343,6 @@ export const api = {
     "/settings/test-provider",
     { method: "POST" },
   ),
-  listGeminiModels: () => request<{ models: { id: string; display_name: string }[] }>(
-    "/settings/gemini-models",
-  ),
 };
 
 export async function streamChat(
@@ -354,7 +364,7 @@ export async function streamChat(
     let detail = `Chat failed with status ${response.status}`;
     try {
       const body = await response.json();
-      if (body.detail) detail = body.detail;
+      detail = errorDetail(body.detail, detail);
     } catch {
       // Keep fallback.
     }
@@ -371,13 +381,25 @@ export async function streamChat(
     const blocks = buffer.split("\n\n");
     buffer = blocks.pop() ?? "";
     for (const block of blocks) {
-      const event = block.match(/^event:\s*(.+)$/m)?.[1];
-      const data = block.match(/^data:\s*(.+)$/m)?.[1];
+      // Split on "\n" only: a multiline regex would also break on U+2028/U+2029,
+      // which the JSON payload may carry unescaped.
+      const lines = block.split("\n");
+      const field = (name: string) =>
+        lines.find((line) => line.startsWith(`${name}:`))?.slice(name.length + 1).trim();
+      const event = field("event");
+      const data = field("data");
       if (!event || !data) continue;
       const parsed = JSON.parse(data);
       if (event === "token") onToken(parsed.text);
       if (event === "done") completed = parsed as ChatDone;
-      if (event === "error") throw new ApiError(parsed.message, parsed.retry_after ? 429 : 502);
+      if (event === "error") {
+        throw new ApiError(
+          parsed.message,
+          parsed.retry_after ? 429 : 502,
+          parsed.retry_after ?? null,
+          parsed.session_id ?? null,
+        );
+      }
     }
     if (done) break;
   }

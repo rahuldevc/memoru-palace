@@ -95,7 +95,7 @@ Add the key to repository-root `.env`, then restart.
 
 ### Model not found or retired
 
-Open **Settings**, save the API key, and choose a model from the models available to that key. The default is `gemini-2.5-flash`. The backend automatically replaces the retired `gemini-1.5-flash` setting and can discover a supported Flash model through `ListModels`. Use **Test connection** before generating artifacts. Provider model availability can change independently of this repository.
+Open **Settings** and type a model ID that your API key can use, exactly as the provider lists it. No model is built in, and a blank or retired model is never replaced automatically. Use **Test selected provider** before generating artifacts. Provider model availability can change independently of this repository.
 
 ### Answers always say `Not found in source documents.`
 
@@ -216,13 +216,23 @@ setup_kokoro.bat
 
 Restart Memory Palace and open Settings → Audio. Choose `Kokoro-82M (local)`. To generate audio without Gemini, also select `Local extractive (no API key)` for the dialogue script. Kokoro is a TTS model and cannot replace the LLM used by chat or artifacts.
 
-### Audio job stays generating after restart
+### Audio job or source interrupted by a restart
 
-Background jobs are not durable. A process restart interrupts them. Generate a new overview; stale job rows may remain for audit/history.
+Background jobs are not durable. At the next start, unfinished audio overviews and sources are marked as failed with `Interrupted by a server restart`. Generate a new overview, or delete the failed source and add it again.
 
 ### Player appears but audio does not play
 
 Open the job's `/static/audio/...` URL directly. Confirm the MP3 exists under `backend/static/audio` and that the browser did not block playback before a user gesture.
+
+## Showcase problems
+
+### The showcase vault or its demo sources are gone
+
+The showcase is created once. Deleting the vault or its demo sources is permanent across restarts. To get the vault back, delete or rename any remaining showcase vault, stop the server, run this from the repository root, then start again:
+
+```bat
+.venv\Scripts\python.exe -c "import sqlite3; c=sqlite3.connect('backend/data/memory_palace.db'); c.execute('DELETE FROM app_flags'); c.commit()"
+```
 
 ## SQLite problems
 
@@ -244,5 +254,7 @@ python verify.py
 .venv/bin/python backend/scripts/benchmark_pipeline.py
 .venv/bin/python backend/scripts/evaluate_rag.py --retrieval-only
 ```
+
+On Windows, `verify.bat` runs the first command.
 
 If requesting help, include the failing command, HTTP status and response, relevant terminal traceback, OS, Python version, and whether `--cpu` was used. Remove API keys and private source content first.

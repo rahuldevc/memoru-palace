@@ -227,23 +227,25 @@ class AppSettingsRead(BaseModel):
 
 
 class AppSettingsUpdate(BaseModel):
-    ai_provider: Literal["gemini", "openrouter", "openai", "anthropic", "xai", "codex"] | None = None
+    ai_provider: (
+        Literal["gemini", "openrouter", "openai", "anthropic", "xai", "codex"] | None
+    ) = None
     room_video_provider: Literal["none", "slidecast", "api"] | None = None
     gemini_api_key: str | None = Field(default=None, max_length=500)
     clear_gemini_api_key: bool = False
-    gemini_model: str | None = Field(default=None, min_length=1, max_length=160)
+    gemini_model: str | None = Field(default=None, max_length=160)
     openrouter_api_key: str | None = Field(default=None, max_length=500)
     clear_openrouter_api_key: bool = False
-    openrouter_model: str | None = Field(default=None, min_length=1, max_length=200)
+    openrouter_model: str | None = Field(default=None, max_length=200)
     openai_api_key: str | None = Field(default=None, max_length=500)
     clear_openai_api_key: bool = False
-    openai_model: str | None = Field(default=None, min_length=1, max_length=160)
+    openai_model: str | None = Field(default=None, max_length=160)
     anthropic_api_key: str | None = Field(default=None, max_length=500)
     clear_anthropic_api_key: bool = False
-    anthropic_model: str | None = Field(default=None, min_length=1, max_length=160)
+    anthropic_model: str | None = Field(default=None, max_length=160)
     xai_api_key: str | None = Field(default=None, max_length=500)
     clear_xai_api_key: bool = False
-    xai_model: str | None = Field(default=None, min_length=1, max_length=160)
+    xai_model: str | None = Field(default=None, max_length=160)
     max_upload_bytes: int | None = Field(default=None, ge=1_048_576, le=1_073_741_824)
     whisper_model: str | None = Field(default=None, min_length=1, max_length=50)
     youtube_cookies_browser: str | None = Field(default=None, max_length=50)

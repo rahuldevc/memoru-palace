@@ -105,8 +105,11 @@ async def main() -> None:
 
     if not os.getenv("GEMINI_API_KEY"):
         raise SystemExit("GEMINI_API_KEY is required for full RAGAS evaluation")
+    model_name = os.getenv("GEMINI_MODEL", "").strip()
+    if not model_name:
+        raise SystemExit("GEMINI_MODEL is required for full RAGAS evaluation")
 
-    llm = GeminiService()
+    llm = GeminiService(provider="gemini", model_name=model_name)
     data, hit_rate = await collect_ragas_rows(
         items,
         vault_id=args.vault_id,
@@ -124,7 +127,7 @@ async def main() -> None:
 
     ragas_llm = LangchainLLMWrapper(
         ChatGoogleGenerativeAI(
-            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            model=model_name,
             google_api_key=os.environ["GEMINI_API_KEY"],
             temperature=0,
         )

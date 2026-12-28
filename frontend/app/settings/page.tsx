@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bot, Database, Headphones, KeyRound, Save, Settings2, TestTube2 } from "lucide-react";
 import { api, type AppSettings } from "@/lib/api";
 import { Spinner } from "@/components/ui/Spinner";
@@ -20,22 +20,21 @@ export default function SettingsPage() {
   const toast = useToast();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const [models, setModels] = useState<{ id: string; display_name: string }[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState("");
 
-  useEffect(() => {
-    api.getSettings().then(setSettings).catch((error) => toast(error.message, "error"));
-  }, [toast]);
+  const load = useCallback(() => {
+    api.getSettings().then(setSettings).catch((error) => setLoadError(error instanceof Error ? error.message : "Could not load settings"));
+  }, []);
 
-  useEffect(() => {
-    if (!settings?.gemini_key_configured || settings.ai_provider !== "gemini") return;
-    api.listGeminiModels().then((result) => setModels(result.models)).catch(() => {});
-  }, [settings?.gemini_key_configured, settings?.ai_provider]);
+  useEffect(() => { load(); }, [load]);
 
   const active = useMemo(() => providers.find((provider) => provider.id === settings?.ai_provider), [settings?.ai_provider]);
-  if (!settings) return <main className="settings-page"><Spinner label="Loading local settings" /></main>;
+  if (!settings) return <main className="settings-page">{loadError
+    ? <div className="settings-hero" role="alert"><h1>Settings unavailable</h1><p>{loadError}</p><button className="button primary" type="button" onClick={() => { setLoadError(""); load(); }}>Retry</button> <Link className="button secondary" href="/"><ArrowLeft size={16} />Back to palaces</Link></div>
+    : <Spinner label="Loading local settings" />}</main>;
 
   function patch<K extends keyof AppSettings>(field: K, value: AppSettings[K]) {
     setTestResult("");
@@ -85,7 +84,8 @@ export default function SettingsPage() {
       };
       Object.entries(keys).forEach(([key, value]) => value.trim() && (payload[key] = value.trim()));
       const updated = await api.updateSettings(payload);
-      setSettings(updated);
+      // A restart stays pending even when a later save changes nothing that needs one.
+      setSettings({ ...updated, restart_required: Array.from(new Set([...current.restart_required, ...updated.restart_required])) });
       setKeys({});
       if (!silent) toast(updated.restart_required.length ? "Settings saved; restart required for some changes" : "Settings saved", "success");
       return updated;
@@ -117,7 +117,7 @@ export default function SettingsPage() {
       <header className="settings-hero"><p className="eyebrow">LOCAL CONFIGURATION</p><h1>Settings</h1><p>Choose providers, models, storage, transcription, audio, and diagnostic behavior. Secrets stay on the FastAPI server.</p></header>
       {settings.restart_required.length > 0 && <div className="restart-banner"><Settings2 /><div><strong>Restart required</strong><p>{settings.restart_required.join(", ")}</p></div></div>}
 
-      <form className="settings-workspace" onSubmit={(event) => { event.preventDefault(); save(); }}>
+      <form className="settings-workspace" onSubmit={(event) => { event.preventDefault(); save().catch(() => {}); /* save() already showed the error */ }}>
         <SettingsSection icon={<KeyRound />} eyebrow="AI PROVIDER" title="Models & credentials" copy="Choose one provider for grounded chat, general AI, artifacts, and generated scripts.">
           <label className="field full">Active provider<select size={providers.length + 1} value={settings.ai_provider} onChange={(event) => patch("ai_provider", event.target.value as Provider)}>{providers.map((provider) => <option value={provider.id} key={provider.id}>{provider.name}</option>)}<option value="codex">Local Codex (ChatGPT sign-in)</option></select></label>
           {settings.ai_provider === "codex" && <div className="provider-card">
@@ -129,8 +129,7 @@ export default function SettingsPage() {
           {active && <div className="provider-card">
             <header><strong>{active.name}</strong><span className={settings[active.configured] ? "configured" : "missing"}>{settings[active.configured] ? "Key configured" : "Key missing"}</span></header>
             <label className="field full">API key<input type="password" autoComplete="new-password" value={keys[`${active.id}_api_key`] ?? ""} onChange={(event) => setKeys((current) => ({ ...current, [`${active.id}_api_key`]: event.target.value }))} placeholder={settings[active.configured] ? `Keep ${String(settings[active.hint] ?? "configured key")} or enter a replacement` : `Paste your ${active.name} API key`} /><small>Existing keys are masked and never returned to the browser.</small></label>
-            <label className="field full">Model<input list={active.id === "gemini" ? "gemini-models" : undefined} value={String(settings[active.model])} onChange={(event) => patch(active.model, event.target.value as never)} /><small>Use a model ID available to this provider account.</small></label>
-            <datalist id="gemini-models">{models.map((model) => <option value={model.id} key={model.id}>{model.display_name}</option>)}</datalist>
+            <label className="field full">Model<input value={String(settings[active.model])} onChange={(event) => patch(active.model, event.target.value as never)} placeholder="Model name" spellCheck={false} /><small>Type the model ID exactly as {active.name} lists it.</small></label>
             <button className="button secondary" type="button" onClick={testProvider} disabled={testing || saving}><TestTube2 size={16} />{testing ? "Testing…" : "Test selected provider"}</button>
             <p role="status">{testResult}</p>
           </div>}

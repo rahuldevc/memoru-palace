@@ -14,6 +14,8 @@ Select the active provider from the scrollable menu in Settings. Keys remain ser
 | Anthropic Claude | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` |
 | xAI Grok | `XAI_API_KEY` | `XAI_MODEL` |
 
+No model is built in. Type the model ID exactly as your provider lists it, in the Model box in Settings or in the model variable. Only the selected provider needs one; the others can stay blank. A model that is blank or not found produces an error that asks for a model name, and the app never substitutes another model.
+
 `AI_PROVIDER` selects `gemini`, `openrouter`, `openai`, `anthropic`, or `xai`. Gemini uses its native SDK. OpenAI, OpenRouter, and xAI use OpenAI-compatible chat-completions APIs. Anthropic uses its Messages API.
 
 The selected provider is used for grounded chat, general AI, artifacts, and AI-generated audio dialogue scripts. Kokoro remains a TTS provider, not an LLM. Never expose API keys through `NEXT_PUBLIC_*` variables or client components.
@@ -106,7 +108,7 @@ The cache is deliberately opt-in and should stay disabled during normal use and 
 
 ```dotenv
 GEMINI_API_KEY=replace_me
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=replace_with_a_model_id
 DATABASE_PATH=./backend/data/memory_palace.db
 CHROMA_PERSIST_DIR=./backend/chroma_data
 UPLOAD_DIR=./backend/uploads

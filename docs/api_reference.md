@@ -219,13 +219,9 @@ Returns configurable local settings. API keys for Gemini, OpenRouter, OpenAI, An
 
 Persists supplied settings to the repository-root `.env`. Empty provider-key fields keep existing keys; the corresponding `clear_*_api_key` flag removes one. The response lists fields that require a restart.
 
-### `GET /settings/gemini-models`
-
-Calls Gemini `ListModels` and returns only models available to the configured key that support `generateContent`.
-
 ### `POST /settings/test-provider`
 
-Runs a small request using the selected provider, saved key, and model. It may consume a small amount of quota. Gemini can discover a supported replacement when a retired model is configured.
+Runs a small request using the selected provider, saved key, and model. It may consume a small amount of quota. A blank model returns `503` and an unknown model returns `502`; the message asks for a model name.
 
 ## Frontend and generated content
 

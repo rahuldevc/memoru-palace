@@ -10,7 +10,7 @@ from models.schemas import AppSettingsRead, AppSettingsUpdate
 
 from services.audio_gen import reset_audio_models
 from services.demo_cache import reset_demo_cache
-from services.llm import DEPRECATED_MODELS, reset_llm_service
+from services.llm import reset_llm_service
 from services.logging_config import REPOSITORY_ROOT, configure_logging
 
 ENV_PATH = REPOSITORY_ROOT / ".env"
@@ -19,15 +19,15 @@ logger = logging.getLogger(__name__)
 DEFAULTS: dict[str, str] = {
     "AI_PROVIDER": "gemini",
     "GEMINI_API_KEY": "",
-    "GEMINI_MODEL": "gemini-2.5-flash",
+    "GEMINI_MODEL": "",
     "OPENROUTER_API_KEY": "",
-    "OPENROUTER_MODEL": "google/gemini-2.5-flash",
+    "OPENROUTER_MODEL": "",
     "OPENAI_API_KEY": "",
-    "OPENAI_MODEL": "gpt-4o-mini",
+    "OPENAI_MODEL": "",
     "ANTHROPIC_API_KEY": "",
-    "ANTHROPIC_MODEL": "claude-3-5-haiku-latest",
+    "ANTHROPIC_MODEL": "",
     "XAI_API_KEY": "",
-    "XAI_MODEL": "grok-3-mini",
+    "XAI_MODEL": "",
     "DATABASE_PATH": "./backend/data/memory_palace.db",
     "CHROMA_PERSIST_DIR": "./backend/chroma_data",
     "UPLOAD_DIR": "./backend/uploads",
@@ -138,12 +138,11 @@ def get_app_settings(restart_required: list[str] | None = None) -> AppSettingsRe
     openai_key = _value("OPENAI_API_KEY")
     anthropic_key = _value("ANTHROPIC_API_KEY")
     xai_key = _value("XAI_API_KEY")
-    configured_model = _value("GEMINI_MODEL")
     return AppSettingsRead(
         ai_provider=_value("AI_PROVIDER"),
         gemini_key_configured=bool(gemini_key),
         gemini_key_hint=_key_hint(gemini_key),
-        gemini_model=DEPRECATED_MODELS.get(configured_model, configured_model),
+        gemini_model=_value("GEMINI_MODEL"),
         openrouter_key_configured=bool(openrouter_key),
         openrouter_key_hint=_key_hint(openrouter_key),
         openrouter_model=_value("OPENROUTER_MODEL"),
@@ -285,5 +284,6 @@ def _serialize_env_value(value: str) -> str:
     if not value:
         return ""
     if any(character.isspace() for character in value) or "#" in value:
-        return json.dumps(value)
+        # python-dotenv does not decode \uXXXX, so non-ASCII must stay literal.
+        return json.dumps(value, ensure_ascii=False)
     return value

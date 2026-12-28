@@ -41,7 +41,6 @@ def test_required_week_one_to_five_routes_are_registered():
         ("/vaults/{vault_id}/3d-layout", "GET"),
         ("/settings", "GET"),
         ("/settings", "PUT"),
-        ("/settings/gemini-models", "GET"),
         ("/settings/test-provider", "POST"),
     }
     assert expected.issubset(route_methods)

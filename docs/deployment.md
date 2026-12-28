@@ -51,7 +51,7 @@ Minimum live-chat configuration:
 
 ```dotenv
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=...
 ```
 
 ## Reverse proxy
@@ -90,7 +90,7 @@ A successful health check confirms FastAPI is responding; it does not call Gemin
 
 ## Release checklist
 
-- Run `python verify.py`.
+- Run `python verify.py` (Windows: `verify.bat`).
 - Confirm `.env` is not included in the image or source control.
 - Confirm persistence mounts.
 - Upload and query a test document.

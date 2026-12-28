@@ -99,12 +99,12 @@ class ExternalClient:
         return ExternalResponse()
 
 
-def test_deprecated_gemini_model_is_replaced_before_generation(monkeypatch):
+def test_saved_gemini_model_is_used_as_typed(monkeypatch):
     monkeypatch.setenv("GEMINI_MODEL", "gemini-1.5-flash")
 
-    service = GeminiService(model=RetryOnceModel(), model_name="gemini-1.5-flash")
+    service = GeminiService(model=RetryOnceModel())
 
-    assert service.model_name == "gemini-2.5-flash"
+    assert service.model_name == "gemini-1.5-flash"
 
 
 def test_system_prompt_is_the_locked_anti_hallucination_prompt():
@@ -178,7 +178,7 @@ def test_gemini_stream_yields_model_chunks():
 
     parts = asyncio.run(collect())
 
-    assert "".join(parts).endswith("[algorithms.pdf, p.8]")
+    assert "".join(parts) == "Quicksort uses a pivot. [algorithms.pdf, p.8]"
 
 
 def test_only_resolvable_retrieved_citations_are_returned():

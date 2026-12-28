@@ -35,37 +35,31 @@ SYSTEM_PROMPT = (
 )
 
 NOT_FOUND_RESPONSE = "Not found in source documents."
-DEFAULT_MODEL = "gemini-2.5-flash"
-PREFERRED_MODELS = (
-    "gemini-2.5-flash",
-    "gemini-3.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-3.1-flash-lite",
-)
-DEPRECATED_MODELS = {"gemini-1.5-flash": DEFAULT_MODEL}
+NO_TEXT_MESSAGE = "Gemini returned no usable text (possibly safety-blocked)"
+# No provider has a built-in model: the user types one in Settings.
 PROVIDER_CONFIG = {
     "openrouter": {
+        "name": "OpenRouter",
         "key": "OPENROUTER_API_KEY",
         "model": "OPENROUTER_MODEL",
-        "default_model": "google/gemini-2.5-flash",
         "url": "https://openrouter.ai/api/v1/chat/completions",
     },
     "openai": {
+        "name": "OpenAI",
         "key": "OPENAI_API_KEY",
         "model": "OPENAI_MODEL",
-        "default_model": "gpt-4o-mini",
         "url": "https://api.openai.com/v1/chat/completions",
     },
     "anthropic": {
+        "name": "Anthropic Claude",
         "key": "ANTHROPIC_API_KEY",
         "model": "ANTHROPIC_MODEL",
-        "default_model": "claude-3-5-haiku-latest",
         "url": "https://api.anthropic.com/v1/messages",
     },
     "xai": {
+        "name": "xAI Grok",
         "key": "XAI_API_KEY",
         "model": "XAI_MODEL",
-        "default_model": "grok-3-mini",
         "url": "https://api.x.ai/v1/chat/completions",
     },
 }
@@ -134,38 +128,23 @@ class GeminiService:
             raise LLMConfigurationError(f"Unsupported AI provider: {self.provider}")
         self.max_retries = max_retries
         self.base_backoff_seconds = base_backoff_seconds
-        self._model_fallback_attempted = False
 
-        if self.provider == "gemini":
-            self.api_key = api_key or os.getenv("GEMINI_API_KEY")
-            configured_model = model_name or os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
-            self.model_name = DEPRECATED_MODELS.get(configured_model, configured_model)
-            if self.model_name != configured_model:
-                os.environ["GEMINI_MODEL"] = self.model_name
-                logger.warning(
-                    "gemini_deprecated_model_replaced previous=%s selected=%s",
-                    configured_model,
-                    self.model_name,
-                )
-        else:
-            config = PROVIDER_CONFIG[self.provider]
-            self.api_key = api_key or os.getenv(config["key"])
-            self.model_name = model_name or os.getenv(
-                config["model"],
-                config["default_model"],
-            )
+        config = (
+            {"name": "Google Gemini", "key": "GEMINI_API_KEY", "model": "GEMINI_MODEL"}
+            if self.provider == "gemini"
+            else PROVIDER_CONFIG[self.provider]
+        )
+        self.api_key = api_key or os.getenv(config["key"])
+        self.model_name = (model_name or os.getenv(config["model"], "")).strip()
 
         if model is not None:
             self.model = model
             self._general_model = model
             return
         if not self.api_key:
-            key_name = (
-                "GEMINI_API_KEY"
-                if self.provider == "gemini"
-                else PROVIDER_CONFIG[self.provider]["key"]
-            )
-            raise LLMConfigurationError(f"{key_name} is not configured")
+            raise LLMConfigurationError(f"{config['key']} is not configured")
+        if not self.model_name:
+            raise LLMConfigurationError(f"Enter a model name for {config['name']} in Settings.")
 
         if self.provider == "gemini":
             genai.configure(api_key=self.api_key)
@@ -174,6 +153,12 @@ class GeminiService:
         else:
             self.model = None
             self._general_model = None
+
+    def _missing_model_message(self) -> str:
+        return (
+            f"Gemini model '{self.model_name}' was not found. "
+            "Enter a model name available to your API key in Settings."
+        )
 
     @staticmethod
     def _create_model(model_name: str):
@@ -230,8 +215,8 @@ class GeminiService:
                 text = _response_text(response)
                 return text or "I could not produce an answer."
             except Exception as exc:
-                if isinstance(exc, NotFound) and await self._recover_missing_model():
-                    continue
+                if isinstance(exc, NotFound):
+                    raise LLMGenerationError(self._missing_model_message()) from exc
                 if _is_rate_limit_error(exc):
                     delay = max(1, round(self.base_backoff_seconds * (2**attempt)))
                     if attempt >= self.max_retries:
@@ -256,7 +241,11 @@ class GeminiService:
     async def test_connection(self) -> str:
         prompt = "Connection test. Reply with exactly OK and no other text."
         if self.provider == "gemini":
-            reply = _response_text(await self._general_model.generate_content_async(prompt))
+            try:
+                response = await self._general_model.generate_content_async(prompt)
+            except NotFound as exc:
+                raise LLMGenerationError(self._missing_model_message()) from exc
+            reply = _response_text(response)
         else:
             reply = await self._generate_external(
                 prompt, system_prompt="Follow the user's connection test instruction.",
@@ -265,34 +254,6 @@ class GeminiService:
         if not reply:
             raise LLMGenerationError("The provider returned an empty reply.")
         return reply
-
-    async def _recover_missing_model(self) -> bool:
-        if self.provider != "gemini" or self._model_fallback_attempted or not self.api_key:
-            return False
-        self._model_fallback_attempted = True
-        try:
-            available = await asyncio.to_thread(list_generate_content_models, self.api_key)
-        except Exception as exc:
-            logger.warning("gemini_model_discovery_failed error_type=%s", type(exc).__name__)
-            return False
-        identifiers = [item["id"] for item in available]
-        selected = next(
-            (model_name for model_name in PREFERRED_MODELS if model_name in identifiers),
-            identifiers[0] if identifiers else None,
-        )
-        if not selected or selected == self.model_name:
-            return False
-        previous = self.model_name
-        self.model_name = selected
-        self.model = self._create_model(selected)
-        self._general_model = self._create_general_model(selected)
-        os.environ["GEMINI_MODEL"] = selected
-        logger.warning(
-            "gemini_model_fallback previous=%s selected=%s",
-            previous,
-            selected,
-        )
-        return True
 
     async def stream_answer(self, query: str, chunks: list[dict]):
         """Yield Gemini chunks; the API buffers them for citation validation."""
@@ -310,21 +271,27 @@ class GeminiService:
             return
         for attempt in range(self.max_retries + 1):
             emitted = False
+            # Whitespace between chunks is part of the answer; only its two ends are trimmed.
+            pending = ""
             try:
                 stream = await self.model.generate_content_async(prompt, stream=True)
                 async for response_chunk in stream:
-                    text = _response_text(response_chunk)
-                    if text:
+                    pending += _stream_chunk_text(response_chunk)
+                    text = pending.rstrip()
+                    if not text:
+                        continue
+                    pending = pending[len(text) :]
+                    if not emitted:
+                        text = text.lstrip()
                         emitted = True
-                        yield text
-                return
+                    yield text
             except Exception as exc:
                 if emitted:
                     raise LLMGenerationError(
                         f"Gemini stream interrupted: {safe_error_text(exc)}"
                     ) from exc
-                if isinstance(exc, NotFound) and await self._recover_missing_model():
-                    continue
+                if isinstance(exc, NotFound):
+                    raise LLMGenerationError(self._missing_model_message()) from exc
                 if _is_rate_limit_error(exc) and attempt < self.max_retries:
                     await asyncio.sleep(self.base_backoff_seconds * (2**attempt))
                     continue
@@ -333,9 +300,16 @@ class GeminiService:
                         "Gemini rate limit reached after retries",
                         retry_after_seconds=max(1, round(self.base_backoff_seconds * (2**attempt))),
                     ) from exc
+                if isinstance(exc, ServiceUnavailable) and attempt < self.max_retries:
+                    await asyncio.sleep(self.base_backoff_seconds * (2**attempt))
+                    continue
                 raise LLMGenerationError(
                     f"Gemini streaming failed: {safe_error_text(exc)}"
                 ) from exc
+            else:
+                if not emitted:
+                    raise LLMGenerationError(NO_TEXT_MESSAGE)
+                return
 
     async def _generate_external(
         self,
@@ -365,9 +339,9 @@ class GeminiService:
                                 "content-type": "application/json",
                             },
                             json={
+                                # No temperature: Claude 4.7 and later reject it.
                                 "model": self.model_name,
                                 "max_tokens": 4096,
-                                "temperature": temperature,
                                 "system": system_prompt,
                                 "messages": [{"role": "user", "content": prompt}],
                             },
@@ -410,15 +384,27 @@ class GeminiService:
                 if response.status_code >= 500 and attempt < self.max_retries:
                     await asyncio.sleep(self.base_backoff_seconds * (2**attempt))
                     continue
-                if response.status_code in {401, 403}:
-                    raise LLMGenerationError(
-                        f"{self.provider} authentication failed. Check its API key."
-                    )
-                if response.status_code == 404:
-                    raise LLMGenerationError(
-                        f"{self.provider} model '{self.model_name}' was not found. "
-                        "Choose a model available to that provider."
-                    )
+                status = response.status_code
+                if 400 <= status < 500 and status != 408:
+                    # A rejected request fails the same way every time.
+                    if status in {401, 403}:
+                        message = f"{self.provider} authentication failed. Check its API key."
+                    elif status == 404:
+                        message = (
+                            f"{self.provider} model '{self.model_name}' was not found. "
+                            "Enter a model available to that provider in Settings."
+                        )
+                    elif status == 402:
+                        message = (
+                            f"{self.provider} has no credit for model '{self.model_name}'. "
+                            "Add credit or choose a free model."
+                        )
+                    else:
+                        message = f"{self.provider} rejected the request (HTTP {status})."
+                    detail = _provider_error_detail(response, self.api_key)
+                    if detail:
+                        message = f"{message} Provider said: {detail}"
+                    raise LLMGenerationError(message)
                 response.raise_for_status()
                 payload = response.json()
                 # Parsing happens outside the retry-eligible block: a response whose
@@ -474,8 +460,8 @@ class GeminiService:
                 text = _response_text(response)
                 return text or NOT_FOUND_RESPONSE
             except Exception as exc:
-                if isinstance(exc, NotFound) and await self._recover_missing_model():
-                    continue
+                if isinstance(exc, NotFound):
+                    raise LLMGenerationError(self._missing_model_message()) from exc
                 if _is_rate_limit_error(exc):
                     delay = max(1, round(self.base_backoff_seconds * (2**attempt)))
                     if attempt >= self.max_retries:
@@ -498,37 +484,6 @@ class GeminiService:
                 ) from exc
 
         raise LLMGenerationError("Gemini generation ended without a response")
-
-
-def list_generate_content_models(api_key: str | None = None) -> list[dict[str, str]]:
-    """List API-key-accessible models that support generateContent."""
-
-    key = api_key or os.getenv("GEMINI_API_KEY")
-    if not key:
-        raise LLMConfigurationError("GEMINI_API_KEY is not configured")
-    genai.configure(api_key=key)
-    models: list[dict[str, str]] = []
-    for model in genai.list_models():
-        methods = getattr(model, "supported_generation_methods", []) or []
-        if "generateContent" not in methods:
-            continue
-        identifier = str(getattr(model, "name", "")).removeprefix("models/")
-        if not identifier:
-            continue
-        models.append(
-            {
-                "id": identifier,
-                "display_name": str(getattr(model, "display_name", identifier)),
-            }
-        )
-    preferred_order = {name: index for index, name in enumerate(PREFERRED_MODELS)}
-    models.sort(
-        key=lambda item: (
-            preferred_order.get(item["id"], len(preferred_order)),
-            item["id"],
-        )
-    )
-    return models
 
 
 def format_context_chunks(chunks: list[dict]) -> str:
@@ -562,12 +517,63 @@ def _build_general_prompt(query: str, history: list[dict]) -> str:
     return query.strip()
 
 
+def _provider_error_detail(response: Any, api_key: str | None) -> str:
+    """The provider's own explanation of a rejected request, safe to show."""
+
+    try:
+        payload = response.json()
+        error = payload.get("error") or payload.get("message")
+        if isinstance(error, dict):
+            error = error.get("message")
+    except (AttributeError, ValueError):
+        return ""
+    if not isinstance(error, str):
+        return ""
+    if api_key:
+        error = error.replace(api_key, "[REDACTED]")
+    # Redact before truncating so a cut cannot leave part of a key unrecognisable.
+    return " ".join(redact_secrets(error).split())[:300]
+
+
+def _part_texts(response: Any) -> str | None:
+    """Unstripped text of a Gemini response or chunk, or None if it has no parts.
+
+    ``response.text`` raises unless there is exactly one part, which a closing
+    stream chunk and a multi-part answer both break.
+    """
+
+    candidates = getattr(response, "candidates", None)
+    if candidates is None:
+        return str(response.text)
+    if not candidates:
+        return None
+    parts = candidates[0].content.parts
+    if not parts:
+        return None
+    return "".join(getattr(part, "text", "") for part in parts)
+
+
+def _stream_chunk_text(chunk: Any) -> str:
+    try:
+        text = _part_texts(chunk)
+        if text is None:
+            candidates = getattr(chunk, "candidates", None)
+            # 0 unspecified, 1 stop, 2 max tokens. Anything else cut the answer off.
+            if candidates and int(getattr(candidates[0], "finish_reason", 0)) > 2:
+                raise LLMGenerationError(NO_TEXT_MESSAGE)
+    except (AttributeError, ValueError) as exc:
+        raise LLMGenerationError(NO_TEXT_MESSAGE) from exc
+    return text or ""
+
+
 def _response_text(response: Any) -> str:
     try:
-        return str(response.text).strip()
+        text = _part_texts(response)
     except (AttributeError, ValueError) as exc:
-        message = "Gemini returned no usable text (possibly safety-blocked)"
-        raise LLMGenerationError(message) from exc
+        raise LLMGenerationError(NO_TEXT_MESSAGE) from exc
+    if text is None:
+        raise LLMGenerationError(NO_TEXT_MESSAGE)
+    return text.strip()
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
