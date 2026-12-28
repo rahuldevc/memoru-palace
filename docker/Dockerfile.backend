@@ -17,6 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
+# yt-dlp needs a JavaScript runtime to solve YouTube's challenges.
+COPY --from=denoland/deno:bin-2.6.0 /deno /usr/local/bin/deno
+
 WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
 
@@ -25,8 +28,10 @@ RUN pip install torch==2.3.1 --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r /app/backend/requirements.txt
 
 COPY backend /app/backend
+# Canned answers for DEMO_CACHE_ENABLED.
+COPY demo /app/demo
 
-RUN mkdir -p /app/data /app/chroma_data /app/uploads /app/backend/static/audio /app/logs
+RUN mkdir -p /app/data /app/chroma_data /app/uploads /app/backend/static/audio /app/backend/static/video /app/logs
 
 WORKDIR /app/backend
 EXPOSE 8000

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -48,7 +49,16 @@ def relaunch_in_venv() -> None:
             "  Windows:     py -3.11 setup_venv.py"
         )
     logger.info("relaunching_in_venv interpreter=%s", python)
-    os.execv(str(python), [str(python), str(Path(__file__).resolve()), *sys.argv[1:]])
+    command = [str(python), str(Path(__file__).resolve()), *sys.argv[1:]]
+    if os.name != "nt":
+        os.execv(str(python), command)
+    # Windows os.execv splits paths at spaces and returns to the shell at once.
+    process = subprocess.Popen(command)
+    while True:
+        try:
+            raise SystemExit(process.wait())
+        except KeyboardInterrupt:
+            pass  # The server received the same Ctrl+C; wait for it to shut down.
 
 
 def main() -> None:

@@ -9,6 +9,7 @@ backend/data/*
 backend/chroma_data/*
 backend/uploads/*
 backend/static/audio/*
+backend/static/video/*
 frontend/node_modules
 frontend/.next
 frontend/out

@@ -12,13 +12,16 @@ services:
       UPLOAD_DIR: /app/uploads
       AUDIO_OUTPUT_DIR: /app/backend/static/audio
       LOG_FILE: /app/logs/memory_palace.log
+      # Settings saved in the UI live on the data volume and override .env.
+      SETTINGS_ENV_FILE: /app/data/settings.env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - memory-palace-data:/app/data
       - memory-palace-chroma:/app/chroma_data
       - memory-palace-uploads:/app/uploads
       - memory-palace-audio:/app/backend/static/audio
+      - memory-palace-video:/app/backend/static/video
       - memory-palace-logs:/app/logs
 
   frontend:
@@ -30,11 +33,12 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
 volumes:
   memory-palace-data:
   memory-palace-chroma:
   memory-palace-uploads:
   memory-palace-audio:
+  memory-palace-video:
   memory-palace-logs:

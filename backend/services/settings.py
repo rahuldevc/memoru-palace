@@ -11,9 +11,11 @@ from models.schemas import AppSettingsRead, AppSettingsUpdate
 from services.audio_gen import reset_audio_models
 from services.demo_cache import reset_demo_cache
 from services.llm import reset_llm_service
-from services.logging_config import REPOSITORY_ROOT, configure_logging
+from services.logging_config import configure_logging
+from services.paths import configured_path
 
-ENV_PATH = REPOSITORY_ROOT / ".env"
+# Docker points this at the data volume so saved settings outlive the container.
+ENV_PATH = configured_path("SETTINGS_ENV_FILE", ".env")
 logger = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, str] = {

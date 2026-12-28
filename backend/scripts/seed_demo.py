@@ -18,6 +18,7 @@ load_dotenv(REPOSITORY_DIR / ".env")
 from db.database import (  # noqa: E402
     create_document,
     create_vault,
+    delete_document,
     init_db,
     list_documents,
     list_vaults,
@@ -43,26 +44,40 @@ def main() -> None:
         logger.info("demo_vault_created vault_id=%s", vault["id"])
     else:
         logger.info("demo_vault_reused vault_id=%s", vault["id"])
-    existing = {document["filename"] for document in list_documents(vault["id"])}
-
     embedder = get_embedder()
     store = get_vector_store()
+    existing = set()
+    unfinished = []
+    for document in list_documents(vault["id"]):
+        if document["status"] == "ready":
+            existing.add(document["filename"])
+        else:
+            unfinished.append(document)
     source_dir = REPOSITORY_DIR / "tests" / "fixtures" / "eval_sources"
     for source_path in sorted(source_dir.glob("*.md")):
         if source_path.name in existing:
             print(f"skip {source_path.name}: already present")
             logger.info("demo_source_skipped filename=%s reason=already_present", source_path.name)
             continue
+        # Replace what an interrupted or failed run left behind.
+        for stale in unfinished:
+            if stale["filename"] == source_path.name:
+                store.delete_by_document_id(vault["id"], stale["id"])
+                delete_document(stale["id"])
         document = create_document(
             vault["id"],
             source_path.name,
             status="processing",
             source_type="markdown",
         )
-        units = parse_document(source_path)
-        chunks = chunk_documents(units, vault_id=vault["id"], document_id=document["id"])
-        store.upsert(vault["id"], embedder.embed_chunks(chunks))
-        update_document_status(document["id"], "ready", page_count=len(units))
+        try:
+            units = parse_document(source_path)
+            chunks = chunk_documents(units, vault_id=vault["id"], document_id=document["id"])
+            store.upsert(vault["id"], embedder.embed_chunks(chunks))
+            update_document_status(document["id"], "ready", page_count=len(units))
+        except BaseException:
+            update_document_status(document["id"], "error")
+            raise
         print(f"added {source_path.name}: {len(chunks)} chunks")
         logger.info(
             "demo_source_added vault_id=%s filename=%s pages=%s chunks=%s",

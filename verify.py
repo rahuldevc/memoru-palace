@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -18,6 +19,10 @@ if str(BACKEND_DIR) not in sys.path:
 from services.logging_config import configure_logging  # noqa: E402
 
 configure_logging()
+# Keep the console to one line per check; the log file still records everything.
+for handler in list(logging.getLogger().handlers):
+    if not isinstance(handler, logging.FileHandler):
+        logging.getLogger().removeHandler(handler)
 logger = logging.getLogger("verification")
 
 CORE_MODULES = (
@@ -58,8 +63,9 @@ def report(status: str, message: str, output: str = "") -> None:
     logger.info("verification_check status=%s check=%s", status, message)
 
 
-def run(command: list[str]) -> tuple[bool, str]:
-    logger.info("verification_command_start command=%s", " ".join(command))
+def run(command: list[str] | str) -> tuple[bool, str]:
+    display = command if isinstance(command, str) else " ".join(command)
+    logger.info("verification_command_start command=%s", display)
     try:
         result = subprocess.run(
             command,
@@ -77,7 +83,7 @@ def run(command: list[str]) -> tuple[bool, str]:
     return result.returncode == 0, result.stdout
 
 
-def npm_command(args: list[str]) -> list[str]:
+def npm_command(args: list[str]) -> list[str] | str:
     npm = shutil.which("npm")
     node = shutil.which("node")
     if not npm or not node:
@@ -87,13 +93,8 @@ def npm_command(args: list[str]) -> list[str]:
         return [node, str(npm_cli), *args]
     if os.name == "nt":
         command_line = subprocess.list2cmdline([npm, *args])
-        return [
-            os.environ.get("COMSPEC", "cmd.exe"),
-            "/d",
-            "/s",
-            "/c",
-            f'"{command_line}"',
-        ]
+        # One string: as a list item, subprocess would escape the quotes for cmd.exe.
+        return f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{command_line}"'
     return [npm, *args]
 
 
@@ -187,17 +188,27 @@ def check_tools_and_config() -> None:
 
 def check_code() -> None:
     python = str(venv_python())
-    tools = (("Ruff", ["ruff", "check", "backend", "tests"]), ("Pytest", ["pytest", "-q"]))
-    for name, args in tools:
-        ok, output = run([python, "-m", *args])
-        report("PASS" if ok else "FAIL", name, "" if ok else output)
 
-    for script in ("typecheck", "lint", "build"):
+    def npm_run(script: str) -> tuple[bool, str]:
         try:
-            ok, output = run(npm_command(["--prefix", "frontend", "run", script]))
+            return run(npm_command(["--prefix", "frontend", "run", script]))
         except RuntimeError as exc:
-            ok, output = False, str(exc)
-        report("PASS" if ok else "FAIL", f"Frontend {script}", "" if ok else output)
+            return False, str(exc)
+
+    # Independent checks run side by side. The build waits for the typecheck because
+    # it rewrites the generated types that the typecheck reads.
+    with ThreadPoolExecutor() as pool:
+        typecheck = pool.submit(npm_run, "typecheck")
+        checks = {
+            "Ruff": pool.submit(run, [python, "-m", "ruff", "check", "backend", "tests"]),
+            "Pytest": pool.submit(run, [python, "-m", "pytest", "-q"]),
+            "Frontend typecheck": typecheck,
+            "Frontend lint": pool.submit(npm_run, "lint"),
+            "Frontend build": pool.submit(lambda: (typecheck.result(), npm_run("build"))[1]),
+        }
+        for name, check in checks.items():
+            ok, output = check.result()
+            report("PASS" if ok else "FAIL", name, "" if ok else output)
 
 
 def main() -> None:

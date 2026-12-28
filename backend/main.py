@@ -9,7 +9,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -17,6 +17,23 @@ from fastapi.staticfiles import StaticFiles
 
 # Load repository-root configuration before importing modules that define paths.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+# Settings saved to a separate file (Docker) win over the container environment,
+# except for the data locations, which must stay on the mounted volumes.
+if settings_file := os.getenv("SETTINGS_ENV_FILE"):
+    data_paths = {
+        "DATABASE_PATH",
+        "CHROMA_PERSIST_DIR",
+        "UPLOAD_DIR",
+        "AUDIO_OUTPUT_DIR",
+        "LOG_FILE",
+    }
+    os.environ.update(
+        {
+            name: value
+            for name, value in dotenv_values(settings_file).items()
+            if value is not None and name not in data_paths
+        }
+    )
 
 from db.database import fail_interrupted_jobs, init_db  # noqa: E402
 from models.schemas import ClientEventCreate, HealthResponse  # noqa: E402

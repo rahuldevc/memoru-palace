@@ -109,6 +109,21 @@ async def main() -> None:
     if not model_name:
         raise SystemExit("GEMINI_MODEL is required for full RAGAS evaluation")
 
+    # Import before generating answers so a missing package costs no provider quota.
+    try:
+        from datasets import Dataset
+        from langchain_community.embeddings import HuggingFaceEmbeddings
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        from ragas import evaluate
+        from ragas.embeddings import LangchainEmbeddingsWrapper
+        from ragas.llms import LangchainLLMWrapper
+        from ragas.metrics import answer_relevancy, context_precision, faithfulness
+    except ImportError as exc:
+        raise SystemExit(
+            f"Full RAGAS evaluation needs extra packages ({exc}). "
+            "Run: pip install -r backend/requirements-eval.txt"
+        ) from exc
+
     llm = GeminiService(provider="gemini", model_name=model_name)
     data, hit_rate = await collect_ragas_rows(
         items,
@@ -116,14 +131,6 @@ async def main() -> None:
         retriever=retriever,
         llm=llm,
     )
-
-    from datasets import Dataset
-    from langchain_community.embeddings import HuggingFaceEmbeddings
-    from langchain_google_genai import ChatGoogleGenerativeAI
-    from ragas import evaluate
-    from ragas.embeddings import LangchainEmbeddingsWrapper
-    from ragas.llms import LangchainLLMWrapper
-    from ragas.metrics import answer_relevancy, context_precision, faithfulness
 
     ragas_llm = LangchainLLMWrapper(
         ChatGoogleGenerativeAI(

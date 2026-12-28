@@ -53,8 +53,9 @@ def require_python_311() -> None:
     )
 
 
-def run(command: list[str]) -> None:
-    display_command = " ".join(command)
+def run(command: list[str] | str) -> None:
+    display_command = command if isinstance(command, str) else " ".join(command)
+    executable = "npm" if isinstance(command, str) else Path(command[0]).name
     print("+", display_command)
     logger.info("command_start command=%s", display_command)
     process = subprocess.Popen(
@@ -71,7 +72,7 @@ def run(command: list[str]) -> None:
         line = ANSI_ESCAPE.sub("", raw_line.rstrip())
         print(line)
         if line:
-            logger.info("command_output command=%s message=%s", Path(command[0]).name, line)
+            logger.info("command_output command=%s message=%s", executable, line)
     return_code = process.wait()
     if return_code:
         logger.error("command_failed command=%s exit_code=%s", display_command, return_code)
@@ -170,16 +171,10 @@ def main() -> None:
         # installed under a path containing spaces, e.g. C:\Program Files\nodejs.
         npm_command = [node, str(npm_cli), *npm_args]
     elif os.name == "nt":
-        # Fallback for nonstandard Windows npm layouts. cmd /c requires the
-        # complete quoted command as one argument.
+        # Fallback for nonstandard Windows npm layouts. The whole command line is
+        # one string: as a list item, subprocess would escape the quotes for cmd.exe.
         command_line = subprocess.list2cmdline([npm, *npm_args])
-        npm_command = [
-            os.environ.get("COMSPEC", "cmd.exe"),
-            "/d",
-            "/s",
-            "/c",
-            f'"{command_line}"',
-        ]
+        npm_command = f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{command_line}"'
     else:
         npm_command = [npm, *npm_args]
     run(npm_command)
@@ -196,7 +191,7 @@ def main() -> None:
     logger.info("setup_complete venv=%s", VENV_DIR)
     print("\nVirtual environment is ready.")
     print("Start the app, then add your AI provider key and model name in Settings:")
-    print("  python run.py")
+    print("  start.bat" if os.name == "nt" else "  ./start.sh")
 
 
 if __name__ == "__main__":
