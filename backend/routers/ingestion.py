@@ -15,11 +15,12 @@ from db.database import (
     clear_palace_rooms,
     create_document,
     create_vault,
-    find_ready_document_by_content_hash,
-    find_ready_document_by_source_url,
+    find_duplicate_document_by_content_hash,
+    find_duplicate_document_by_source_url,
     get_document,
     get_vault,
     list_audio_job_files,
+    list_audio_jobs,
     list_documents,
     list_vaults,
     rename_vault,
@@ -98,6 +99,12 @@ async def delete_vault_endpoint(vault_id: int) -> Response:
             status_code=409,
             detail="Wait for ingestion to finish before deleting this palace",
         )
+    # A running audio job would write its MP3 after the row that lists it is gone.
+    if any(job["status"] == "generating" for job in list_audio_jobs(vault_id)):
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for audio generation to finish before deleting this palace",
+        )
 
     audio_files = await asyncio.to_thread(list_audio_job_files, vault_id)
 
@@ -107,7 +114,11 @@ async def delete_vault_endpoint(vault_id: int) -> Response:
     await asyncio.to_thread(db_delete_vault, vault_id)
     await asyncio.to_thread(shutil.rmtree, UPLOAD_DIR / str(vault_id), True)
     for audio_file in audio_files:
-        Path(audio_file).unlink(missing_ok=True)
+        try:
+            Path(audio_file).unlink(missing_ok=True)
+        except OSError:
+            # Windows refuses to delete a file that is still being streamed.
+            logger.warning("vault_audio_file_not_removed path=%s", audio_file, exc_info=True)
 
     logger.info(
         "vault_deleted vault_id=%s audio_files_removed=%s",
@@ -151,7 +162,7 @@ async def upload_document(
     try:
         content_hash = await _save_upload(file, stored_path)
         update_document_content_hash(document["id"], content_hash)
-        duplicate = find_ready_document_by_content_hash(
+        duplicate = find_duplicate_document_by_content_hash(
             vault_id,
             content_hash,
             exclude_document_id=document["id"],
@@ -166,12 +177,14 @@ async def upload_document(
                 duplicate["id"],
             )
             return duplicate
-    except HTTPException:
-        update_document_status(document["id"], "error")
+    except HTTPException as exc:
+        update_document_status(document["id"], "error", error_message=str(exc.detail))
         stored_path.unlink(missing_ok=True)
         raise
     except Exception as exc:
-        update_document_status(document["id"], "error")
+        update_document_status(
+            document["id"], "error", error_message="Could not save uploaded file"
+        )
         stored_path.unlink(missing_ok=True)
         logger.exception("Could not save upload %s", filename)
         raise HTTPException(status_code=500, detail="Could not save uploaded file") from exc
@@ -193,7 +206,7 @@ async def upload_document(
     response_model=DocumentRead,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def ingest_youtube(
+async def ingest_youtube(
     vault_id: int,
     payload: YouTubeIngestRequest,
     background_tasks: BackgroundTasks,
@@ -205,7 +218,9 @@ def ingest_youtube(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    duplicate = find_ready_document_by_source_url(vault_id, url)
+    # No await between this lookup and create_document, so concurrent submissions of
+    # one URL cannot both miss each other.
+    duplicate = find_duplicate_document_by_source_url(vault_id, url)
     if duplicate is not None:
         logger.info(
             "youtube_ingestion_cache_hit vault_id=%s cached_document_id=%s",
@@ -271,7 +286,8 @@ async def get_document_content(vault_id: int, document_id: int) -> dict:
         "filename": document["filename"],
         "source_type": document["source_type"],
         "source_url": document["source_url"],
-        "download_available": stored_path.is_file(),
+        # A YouTube filename is the video title, which can be too long to stat.
+        "download_available": document["source_type"] != "youtube" and stored_path.is_file(),
         "chunks": chunks,
     }
 
@@ -282,7 +298,7 @@ def download_document(vault_id: int, document_id: int) -> FileResponse:
     if document is None or int(document["vault_id"]) != vault_id:
         raise HTTPException(status_code=404, detail="Document not found in this vault")
     stored_path = UPLOAD_DIR / str(vault_id) / str(document_id) / document["filename"]
-    if not stored_path.is_file():
+    if document["source_type"] == "youtube" or not stored_path.is_file():
         raise HTTPException(status_code=404, detail="Original uploaded file is not available")
     return FileResponse(stored_path, filename=document["filename"])
 
@@ -464,7 +480,11 @@ def _safe_filename(filename: str | None) -> str:
     basename = basename.lstrip(".")
     if not basename:
         raise HTTPException(status_code=400, detail="Upload must have a filename")
-    return basename[:240]
+    # Shorten only the stem so the extension survives. The byte cap keeps non-Latin names
+    # within Linux's 255-byte limit, the character cap helps Windows' path limit.
+    stem, suffix = os.path.splitext(basename)
+    stem = stem[:120].encode("utf-8")[:200].decode("utf-8", "ignore")
+    return stem + suffix[:20]
 
 
 def _source_type_for_extension(extension: str) -> str:

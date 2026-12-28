@@ -372,7 +372,7 @@ def update_document_content_hash(
         )
 
 
-def find_ready_document_by_content_hash(
+def find_duplicate_document_by_content_hash(
     vault_id: int,
     content_hash: str,
     *,
@@ -381,7 +381,7 @@ def find_ready_document_by_content_hash(
 ) -> dict | None:
     query = (
         f"SELECT {DOCUMENT_COLUMNS} FROM documents "
-        "WHERE vault_id = ? AND content_hash = ? AND status = 'ready'"
+        "WHERE vault_id = ? AND content_hash = ? AND status != 'error'"
     )
     params: list[int | str] = [vault_id, content_hash]
     if exclude_document_id is not None:
@@ -393,7 +393,7 @@ def find_ready_document_by_content_hash(
     return dict(row) if row else None
 
 
-def find_ready_document_by_source_url(
+def find_duplicate_document_by_source_url(
     vault_id: int,
     source_url: str,
     *,
@@ -404,7 +404,7 @@ def find_ready_document_by_source_url(
         row = conn.execute(
             f"""
             SELECT {DOCUMENT_COLUMNS} FROM documents
-            WHERE vault_id = ? AND source_url = ? AND source_type = ? AND status = 'ready'
+            WHERE vault_id = ? AND source_url = ? AND source_type = ? AND status != 'error'
             ORDER BY id ASC LIMIT 1
             """,
             (vault_id, source_url, source_type),

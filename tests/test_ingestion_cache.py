@@ -5,8 +5,8 @@ from __future__ import annotations
 from db.database import (
     create_document,
     create_vault,
-    find_ready_document_by_content_hash,
-    find_ready_document_by_source_url,
+    find_duplicate_document_by_content_hash,
+    find_duplicate_document_by_source_url,
     init_db,
     update_document_content_hash,
     update_document_status,
@@ -22,18 +22,18 @@ def test_ready_document_hash_cache_is_scoped_to_a_vault(tmp_path):
     update_document_content_hash(document["id"], "same-content", database_path)
     update_document_status(document["id"], "ready", database_path=database_path)
 
-    cached = find_ready_document_by_content_hash(
+    cached = find_duplicate_document_by_content_hash(
         first_vault["id"], "same-content", database_path=database_path
     )
     assert cached and cached["id"] == document["id"]
     assert (
-        find_ready_document_by_content_hash(
+        find_duplicate_document_by_content_hash(
             second_vault["id"], "same-content", database_path=database_path
         )
         is None
     )
     assert (
-        find_ready_document_by_content_hash(
+        find_duplicate_document_by_content_hash(
             first_vault["id"],
             "same-content",
             exclude_document_id=document["id"],
@@ -57,5 +57,5 @@ def test_ready_youtube_url_cache_avoids_repeat_transcription(tmp_path):
     )
     update_document_status(document["id"], "ready", database_path=database_path)
 
-    cached = find_ready_document_by_source_url(vault["id"], url, database_path=database_path)
+    cached = find_duplicate_document_by_source_url(vault["id"], url, database_path=database_path)
     assert cached and cached["id"] == document["id"]

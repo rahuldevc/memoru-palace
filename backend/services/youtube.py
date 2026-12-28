@@ -9,11 +9,12 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import whisper
 import yt_dlp
 
+from services.paths import anchor
 from services.torch_device import clear_torch_cache, resolve_torch_device
 
 DEFAULT_WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
@@ -48,6 +49,20 @@ def validate_youtube_url(url: str) -> str:
     )
     if parsed.scheme not in {"http", "https"} or not supported_host:
         raise ValueError("Enter a valid youtube.com or youtu.be URL")
+    # yt-dlp would download every entry of a playlist or channel URL.
+    segments = [segment for segment in parsed.path.split("/") if segment]
+    if hostname.removeprefix("www.") == "youtu.be":
+        single_video = len(segments) == 1
+    elif segments == ["watch"]:
+        single_video = "v" in parse_qs(parsed.query)
+    else:
+        single_video = (
+            len(segments) == 2
+            and segments[0] in {"shorts", "live", "embed", "v"}
+            and segments[1] not in {"videoseries", "live_stream"}
+        )
+    if not single_video:
+        raise ValueError("Enter the URL of a single video, not a playlist or channel")
     return cleaned
 
 
@@ -59,7 +74,9 @@ class YouTubeTranscriber:
         model: Any | None = None,
     ) -> None:
         self.model_name = model_name
-        self.device = resolve_torch_device()
+        device = resolve_torch_device()
+        # Whisper's sparse alignment_heads buffer cannot be moved to MPS.
+        self.device = "cpu" if device == "mps" else device
         self.model = model or whisper.load_model(model_name, device=self.device)
         # Whisper installs/removes forward hooks during decoding and is not safe
         # to invoke concurrently from multiple background threads.
@@ -167,10 +184,7 @@ def _download_audio(url: str, output_dir: Path) -> tuple[str, Path]:
         options["cookiesfrombrowser"] = (browser,)
     cookie_file = os.getenv("YTDLP_COOKIE_FILE", "").strip()
     if cookie_file:
-        cookie_path = Path(cookie_file)
-        if not cookie_path.is_absolute():
-            cookie_path = Path.cwd() / cookie_path
-        options["cookiefile"] = str(cookie_path)
+        options["cookiefile"] = str(anchor(cookie_file))
     proxy = os.getenv("YTDLP_PROXY", "").strip()
     if proxy:
         options["proxy"] = proxy
