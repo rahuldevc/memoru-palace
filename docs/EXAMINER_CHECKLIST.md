@@ -3,7 +3,7 @@
 ## Environment
 
 - [ ] Python 3.11 virtual environment activates.
-- [ ] `GEMINI_API_KEY` is configured and quota is available.
+- [ ] The AI provider's API key and model name are configured and quota is available.
 - [ ] Tesseract and ffmpeg commands are available.
 - [ ] `/health` returns `status: ok`.
 - [ ] Research Demo vault is pre-seeded.

@@ -7,7 +7,7 @@ Target duration: 8–10 minutes.
 ```bash
 cd memory-palace
 python3.11 setup_venv.py              # first run only
-# Configure an AI provider in .env or Settings
+# Configure an AI provider key and model name in .env or Settings
 .venv/bin/python backend/scripts/seed_demo.py
 ./start.sh
 ```
@@ -74,7 +74,7 @@ Show:
 
 - `tests/eval_dataset.json` with 30 hand-written QA pairs.
 - RAGAS targets and the retrieval-only score.
-- Local MiniLM embeddings, per-vault ChromaDB, SQLite metadata, and Gemini generation.
+- Local MiniLM embeddings, per-vault ChromaDB, SQLite metadata, and the selected AI provider for generation.
 
 ## 9. Close (30 seconds)
 

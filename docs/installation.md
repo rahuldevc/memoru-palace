@@ -7,7 +7,7 @@ Memory Palace is designed for Python 3.11 and uses a repository-local `.venv`. T
 - Python 3.11
 - Node.js 20+ and npm
 - A modern browser
-- Internet access for Gemini, edge-tts, YouTube, and initial model downloads
+- Internet access for the AI provider, edge-tts, YouTube, and initial model downloads
 - Tesseract OCR for scanned PDFs
 - ffmpeg for YouTube audio conversion and MP3 stitching
 - Optional NVIDIA GPU for faster Whisper transcription
@@ -92,13 +92,16 @@ python3.11 setup_venv.py --cpu --runtime-only
 python3.11 setup_venv.py --recreate --cpu
 ```
 
-## Configure Gemini
+## Configure an AI provider
 
-Open `.env` and set:
+Use the gear icon in the running application, or open `.env` and set the key and model. For the default provider, Google Gemini:
 
 ```dotenv
 GEMINI_API_KEY=your_key_here
+GEMINI_MODEL=model_id_from_your_provider
 ```
+
+No model is built in, so type a model ID that your key can use. [configuration.md](configuration.md) lists the variables for the other providers.
 
 Do not put the key in Python or JavaScript files. The frontend never needs direct access to it.
 
@@ -116,7 +119,7 @@ Linux/macOS:
 ./start.sh
 ```
 
-The launcher starts Next.js on port 3000 and FastAPI on port 8000, waits for both health checks, and opens <http://localhost:3000>. `run.py` remains the backend-only launcher for diagnostics.
+Both launchers start Next.js on port 3000 and FastAPI on port 8000. `start.bat` waits until both respond and then opens <http://localhost:3000>. `start.sh` does not open a browser, so open that address yourself. `run.py` remains the backend-only launcher for diagnostics.
 
 ## Verify the installation
 

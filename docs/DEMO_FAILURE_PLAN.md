@@ -1,12 +1,14 @@
 # Demo Failure and Recovery Plan
 
-## Gemini quota or network failure
+## AI provider quota or network failure
 
 Set the following before starting FastAPI:
 
 ```bash
 export DEMO_CACHE_ENABLED=true
 ```
+
+In a Windows Command Prompt use `set DEMO_CACHE_ENABLED=true`, then run `start.bat` from the same window.
 
 The exact demo questions in `demo/mock_responses.json` will return deterministic cited responses. Keep the cache disabled during normal development.
 
@@ -30,7 +32,7 @@ Use a small digital PDF for the live upload. Keep a scanned-PDF result pre-inges
 ## Chroma or SQLite corruption
 
 1. Stop FastAPI.
-2. Restore the zipped demo copy of `data/`, `chroma_data/`, and `static/audio/`.
+2. Restore the zipped demo copy of `backend/data/`, `backend/chroma_data/`, `backend/uploads/`, and `backend/static/audio/`.
 3. Restart and check `/health`.
 
 ## Complete application failure

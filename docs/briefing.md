@@ -42,7 +42,7 @@ The 3D view uses cosine-distance agglomerative clustering to discover a dynamic 
 
 ### Artifacts
 
-The application generates Study Guides, FAQs, and Briefing Documents. Outputs are stored in SQLite, rendered as Markdown, and downloadable as `.md` files.
+The application generates Study Guides, FAQs, and Briefing Documents. Outputs are stored in SQLite, rendered as Markdown, and downloadable as PDF, Word, PowerPoint, text, or Markdown.
 
 ### Audio
 
@@ -52,8 +52,8 @@ An audio job retrieves source material, builds an Alex/Jordan script, synthesize
 
 The local Settings page configures:
 
-- Gemini, OpenRouter, OpenAI, Anthropic Claude, or xAI Grok
-- Provider-specific key and model
+- Gemini, OpenRouter, OpenAI, Anthropic Claude, xAI Grok, or local Codex
+- Provider-specific key and a model name that you type (none is built in)
 - Source-grounded/general AI behavior
 - Upload and Whisper options
 - YouTube browser cookies, cookies.txt, user-agent, and proxy
@@ -72,7 +72,7 @@ Secrets are written only to the local `.env`, are masked in the UI, and are reda
 | `setup_venv.py` | Creates `.venv` and installs runtime/development dependencies. |
 | `setup.bat` / `setup.sh` | Platform setup shortcuts. |
 | `setup_kokoro.bat` | Installs optional Kokoro local TTS. |
-| `start.bat` / `start.sh` | Starts FastAPI with the project virtual environment. |
+| `start.bat` / `start.sh` | Starts Next.js and FastAPI, running setup first if dependencies are missing. |
 | `run.py` | Enforces `.venv` and launches Uvicorn. |
 | `verify.py` | Checks tools and configuration, then runs Ruff, pytest, and the frontend checks. |
 | `verify.bat` | Windows shortcut for `verify.py`. |
@@ -114,7 +114,7 @@ Secrets are written only to the local `.env`, are masked in the UI, and are reda
 | `retriever.py` | BM25/vector score fusion. |
 | `llm.py` | Gemini and external provider clients plus grounding prompts. |
 | `extractive.py` | Deterministic local summaries and fallbacks. |
-| `topic_clusters.py` | K-Means topic rooms, labels, positions, and source references. |
+| `topic_clusters.py` | Topic rooms (agglomerative in automatic mode, K-Means for a chosen count), labels, and source references. |
 | `image_gen.py` | Local deterministic SVG mnemonics, with opt-in Pollinations URLs. |
 | `youtube.py` | yt-dlp download and Whisper transcription. |
 | `artifacts.py` | Study artifact prompts, validation, repair, and fallback. |

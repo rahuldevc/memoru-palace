@@ -36,6 +36,10 @@ Returns `201 Created`.
 {"name":"Renamed Palace"}
 ```
 
+### `DELETE /vaults/{vault_id}`
+
+Returns `204 No Content` and removes the palace with its sources, vectors, uploads, history, and audio files. Returns `409` while ingestion or audio generation is active.
+
 ## Documents
 
 ### `GET /vaults/{vault_id}/documents`
@@ -96,6 +100,18 @@ Returns a queued document with `source_type: youtube`. Poll the document list.
 
 Clusters stored chunk embeddings into dynamically discovered topic rooms and returns discriminative room names, source-only summaries, keywords, semantic-coherence scores, room mnemonic image URLs, gallery positions, chunk IDs, per-page references, timestamps, and grouped filename/page indexes. Results are cached in SQLite. Use `?refresh=true&clusters=0` for automatic topic discovery or set `clusters` from 1 to 16 for manual room detail.
 
+### `PATCH /vaults/{vault_id}/rooms/{cluster_id}`
+
+Updates a room's `name`, `summary`, or `keywords`.
+
+### `GET /vaults/{vault_id}/rooms/{cluster_id}/download`
+
+Downloads a room summary. `format` is `pdf` (default), `docx`, `pptx`, `txt`, or `md`.
+
+### `POST /vaults/{vault_id}/rooms/{cluster_id}/video`
+
+Creates a room video briefing according to `ROOM_VIDEO_PROVIDER`. With the default `none`, the response has status `disabled`; bundled showcase rooms return their ready-made video.
+
 ## Chat
 
 ### `POST /vaults/{vault_id}/chat`
@@ -126,7 +142,7 @@ Response:
 }
 ```
 
-Set `grounded: false` for normal Gemini knowledge without retrieval or source citations. Pass `session_id` on later requests. `chat_history` is copied into a newly created session only.
+Set `grounded: false` for the selected model's general knowledge without retrieval or source citations. Pass `session_id` on later requests. `chat_history` is copied into a newly created session only.
 
 ### `GET /vaults/{vault_id}/chat/sessions`
 
@@ -183,6 +199,10 @@ Returns `201 Created` with Markdown in `content_md`.
 
 Returns persisted artifacts newest first.
 
+### `GET /vaults/{vault_id}/artifacts/{artifact_id}/download`
+
+Downloads a saved artifact. `format` is `pdf` (default), `docx`, `pptx`, `txt`, or `md`.
+
 ## Audio
 
 ### `POST /vaults/{vault_id}/audio`
@@ -217,7 +237,7 @@ Returns configurable local settings. API keys for Gemini, OpenRouter, OpenAI, An
 
 ### `PUT /settings`
 
-Persists supplied settings to the repository-root `.env`. Empty provider-key fields keep existing keys; the corresponding `clear_*_api_key` flag removes one. The response lists fields that require a restart.
+Persists supplied settings to the repository-root `.env`, or to `SETTINGS_ENV_FILE` when that variable is set. Empty provider-key fields keep existing keys; the corresponding `clear_*_api_key` flag removes one. The response lists fields that require a restart.
 
 ### `POST /settings/test-provider`
 

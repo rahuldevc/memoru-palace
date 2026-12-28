@@ -18,14 +18,14 @@ This document describes how Memory Palace detects, reports, logs, and recovers f
 |---:|---|---|
 | `400` | Invalid request state | Empty filename, invalid query at service boundary |
 | `404` | Resource does not exist in the requested vault | Vault, document, chat session, or audio job not found |
-| `409` | Current state conflicts with the operation | Deleting a document while ingestion is active; audio requested without a ready source |
+| `409` | Current state conflicts with the operation | Deleting a document or palace while a job is active; audio requested without a ready source |
 | `413` | Upload exceeds `MAX_UPLOAD_BYTES` | File larger than 50 MB by default |
 | `415` | Unsupported media type | Extension outside PDF, DOCX, MD, Markdown, or TXT |
 | `422` | Valid JSON but unusable content | Invalid YouTube URL; insufficient artifact context; unresolved artifact citations |
-| `429` | Gemini rate limit | Retries exhausted; `Retry-After` is returned when available |
+| `429` | AI provider rate limit | Retries exhausted; `Retry-After` is returned when available |
 | `500` | Unexpected server-side failure | Upload persistence failure |
-| `502` | Upstream model generation failed | Gemini error or interrupted generation |
-| `503` | Required service is not configured | Missing `GEMINI_API_KEY` |
+| `502` | Upstream model generation failed | Provider error, unknown model name, or interrupted generation |
+| `503` | Required service is not configured | Missing API key or model name for the selected provider |
 
 FastAPI validation can also return `422` for malformed JSON or incorrect field types.
 
@@ -65,9 +65,9 @@ Common failure points:
 
 ## Chat errors and grounding failures
 
-Gemini rate-limit errors use exponential backoff for at most three retries. After exhaustion, the API returns `429` and the frontend displays the retry delay.
+Provider rate-limit errors use exponential backoff for at most three retries. After exhaustion, the API returns `429` and the frontend displays the retry delay.
 
-A response is not accepted merely because Gemini returned text. The server checks that:
+A response is not accepted merely because the model returned text. The server checks that:
 
 - At least one citation resolves to retrieved context.
 - Every emitted citation marker resolves.
@@ -107,7 +107,7 @@ The full answer is grounded before token events are released. If the connection 
 Artifact generation is rejected when:
 
 - The vault has no retrievable source chunks.
-- Gemini refuses due to insufficient source information.
+- The model refuses due to insufficient source information.
 - No citation is emitted.
 - Any citation does not resolve to retrieved context.
 
@@ -127,7 +127,7 @@ The frontend provides:
 - Retry buttons on vault loading
 - Upload and YouTube field errors
 - Artifact and audio error states
-- Gemini 429 messages
+- Rate-limit (429) messages
 - A global `error` and `unhandledrejection` boundary
 - Reload and return-home controls
 

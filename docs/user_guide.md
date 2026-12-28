@@ -2,15 +2,23 @@
 
 ## Start Memory Palace
 
-```bash
-python run.py
+Windows:
+
+```bat
+start.bat
 ```
 
-Open <http://localhost:3000>. FastAPI API documentation remains at <http://localhost:8000/docs>.
+Linux/macOS:
+
+```bash
+./start.sh
+```
+
+Both start the Next.js frontend and the FastAPI backend. Open <http://localhost:3000> (`start.bat` opens it for you). FastAPI API documentation is at <http://localhost:8000/docs>. `python run.py` starts only the backend.
 
 ## Create a palace
 
-1. Select **New palace**.
+1. Select **Build a palace**.
 2. Enter a descriptive name.
 3. Open the created palace.
 
@@ -18,7 +26,7 @@ A palace is an isolated source and vector collection. Chat, artifacts, and audio
 
 ## Add documents
 
-1. Expand **Add more documents** in the sidebar.
+1. Select **Add source** in the sidebar.
 2. Drag files into the drop zone or select **browse**.
 3. Wait for status to move through `Queued`, `Processing`, and `Ready`.
 
@@ -47,15 +55,18 @@ YouTube pages represent approximately 300 transcript words and may include times
 - Use **Download original** when the uploaded file is available.
 - Use **Open video** for YouTube sources.
 - Use the pencil control to rename the palace.
-- Hover over a source and select `×` to delete it.
+- Use the trash control beside a source to delete it.
 - Active ingestion jobs cannot be deleted.
 - Deleting a ready source removes its metadata, indexed chunks, and local upload.
+- To delete a whole palace, use the trash control on its card on the home page.
 
 ## Configure the application
 
-Select the gear icon beside **Connected** on the home page. The Settings page includes a scrollable AI-provider selector for Gemini, OpenRouter, OpenAI, Anthropic Claude, and xAI Grok, plus provider-specific keys/models, upload size, YouTube cookies, Whisper, audio voices, logging, storage paths, CORS, and demo cache.
+Select the gear icon beside **Connected** on the home page. The Settings page includes a scrollable AI-provider selector for Gemini, OpenRouter, OpenAI, Anthropic Claude, and xAI Grok, plus Local Codex (ChatGPT sign-in), provider-specific keys and model names, upload size, YouTube cookies, Whisper, audio voices, logging, storage paths, CORS, and demo cache.
 
-The current Gemini key is never sent back to the browser. Enter a value only to add or replace it. Settings that affect startup or storage show a restart-required notice after saving.
+Type the model name for the selected provider exactly as the provider lists it. No model is built in.
+
+Saved API keys are never sent back to the browser. Enter a value only to add or replace it. Settings that affect startup or storage show a restart-required notice after saving.
 
 ## Explore the 3D memory palace
 
@@ -90,7 +101,7 @@ A refusal can also occur if the model emits missing or invalid citations.
 The composer includes a mode toggle:
 
 - **Sources only** retrieves from the current palace, validates citations, and refuses unsupported questions.
-- **General AI** allows Gemini to answer from general model knowledge without source citations.
+- **General AI** allows the selected AI provider to answer from general model knowledge without source citations.
 
 General AI responses are clearly labelled as not source-grounded. Switch back to Sources only whenever claims must be traceable to uploaded material.
 
@@ -106,7 +117,7 @@ Open **Artifacts** and choose:
 - **FAQ** — ten questions and detailed answers
 - **Briefing Document** — executive summary, findings, implications, and open questions
 
-Generated Markdown is saved in artifact history. You can copy it or download a `.md` file.
+Generated Markdown is saved in artifact history. You can copy it or download it as PDF, Word, PowerPoint, text, or Markdown.
 
 Artifacts use the twenty most relevant chunks and are rejected if citations cannot be resolved.
 
@@ -126,11 +137,11 @@ The player supports:
 - `0.75×`, `1×`, `1.25×`, and `1.5×` speed
 - Alex/Jordan transcript display
 
-By default, audio uses Gemini for the dialogue and edge-tts for speech. The optional `setup_kokoro.bat` installs Kokoro-82M for local speech. Selecting **Local extractive** as the script provider also allows audio generation without a Gemini key. ffmpeg remains required for MP3 stitching.
+By default, audio uses the selected AI provider for the dialogue and edge-tts for speech. The optional `setup_kokoro.bat` installs Kokoro-82M for local speech. With the script provider on `auto`, a missing key or model name falls back to a local extractive script; **Local extractive** always uses it. ffmpeg remains required for MP3 stitching.
 
 ## Demo mode
 
-Normal users should keep `DEMO_CACHE_ENABLED=false`. The cache exists only to protect a scheduled examiner demo from Gemini quota or connectivity failure. Cached responses match a small exact-question list.
+Normal users should keep `DEMO_CACHE_ENABLED=false`. The cache exists only to protect a scheduled examiner demo from provider quota or connectivity failure. Cached responses match a small exact-question list.
 
 ## Data location
 
@@ -141,6 +152,7 @@ backend/data/             SQLite
 backend/chroma_data/      vectors
 backend/uploads/          uploads
 backend/static/audio/     MP3 files
+backend/static/video/     room video briefings
 ```
 
 See [data_and_backups.md](data_and_backups.md) before moving or restoring these directories.

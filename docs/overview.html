@@ -209,7 +209,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
     <h1>Every source. <em>One walkable palace.</em></h1>
     <p class="lede">Memory Palace turns your documents, slides and videos into rooms you can walk through. Each room gathers related ideas, and every answer links back to the page it came from.</p>
     <div class="stats" role="list">
-      <div class="stat" role="listitem"><b>5</b><span>rooms in the showcase palace</span></div>
+      <div class="stat" role="listitem"><b>6</b><span>rooms in the showcase palace</span></div>
       <div class="stat" role="listitem"><b>4</b><span>bundled sources to try first</span></div>
       <div class="stat" role="listitem"><b>2</b><span>retrieval channels, keyword and meaning</span></div>
       <div class="stat" role="listitem"><b>3</b><span>ways in: walk, ask, listen</span></div>
@@ -253,7 +253,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
         </div>
       </div>
       <div class="plan-stage">
-        <svg id="floor" viewBox="0 0 760 360" role="img" aria-label="Top view of the five showcase rooms around a central atrium"></svg>
+        <svg id="floor" viewBox="0 0 760 455" role="img" aria-label="Top view of the six showcase rooms around a central atrium"></svg>
       </div>
       <div class="legend" id="legend"></div>
       <div class="card" id="room-card" aria-live="polite"></div>
@@ -266,18 +266,18 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
     <div class="head">
       <span class="num">02</span>
       <h2>From upload <em>to a room.</em></h2>
-      <p>Each source runs through the same path once. Solid steps always run. Dashed steps use a cloud model when one is set up and fall back to a local method when it is not.</p>
+      <p>Each source runs through the same path once. Solid steps run locally. The dashed step needs a configured AI provider; only audio scripts and room labels fall back to a local method without one.</p>
     </div>
     <div class="flow" role="list">
-      <div class="step" role="listitem"><b>Upload</b><span>PDF, DOCX, PPTX, Markdown, or a YouTube link</span></div>
+      <div class="step" role="listitem"><b>Upload</b><span>PDF, DOCX, Markdown, text, or a YouTube link</span></div>
       <div class="step" role="listitem"><b>Parse</b><span>PyMuPDF, Tesseract OCR for scans, Whisper for video</span></div>
       <div class="step" role="listitem"><b>Chunk</b><span>Split with page or timestamp kept on every piece</span></div>
       <div class="step" role="listitem"><b>Embed</b><span>Sentence-transformers into one ChromaDB collection per vault</span></div>
       <div class="step" role="listitem"><b>Cluster</b><span>Related chunks become rooms, capped by <code>PALACE_MAX_ROOMS</code></span></div>
       <div class="step" role="listitem"><b>Retrieve</b><span>BM25 keywords plus vector search, merged</span></div>
-      <div class="step alt" role="listitem"><b>Generate</b><span>Gemini when a key is set, otherwise local extractive text</span></div>
+      <div class="step alt" role="listitem"><b>Generate</b><span>Chat and artifacts use your chosen AI provider and model</span></div>
     </div>
-    <div class="key"><span><i></i>Always runs locally</span><span><i class="alt"></i>Cloud model, with a local fallback</span></div>
+    <div class="key"><span><i></i>Always runs locally</span><span><i class="alt"></i>Needs an AI provider</span></div>
   </section>
 
   <!-- 03 -->
@@ -288,10 +288,10 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
       <p>The state of each feature as of 11 October 2026, and what it needs from your machine.</p>
     </div>
     <div class="ready">
-      <article class="rc"><div class="rc-top"><span class="mono">01</span><span class="pill ok">Ready</span></div><h3>Cited chat</h3><p>Answers come only from the vault. Questions outside it get "Not found in source documents."</p><div class="needs"><b>Needs</b>One ready source. Gemini key optional.</div></article>
+      <article class="rc"><div class="rc-top"><span class="mono">01</span><span class="pill ok">Ready</span></div><h3>Cited chat</h3><p>Answers come only from the vault. Questions outside it get "Not found in source documents."</p><div class="needs"><b>Needs</b>One ready source, plus an AI provider key and model name.</div></article>
       <article class="rc"><div class="rc-top"><span class="mono">02</span><span class="pill ok">Ready</span></div><h3>3D palace walk</h3><p>Collision-aware movement, a locked horizon and hoverable relics.</p><div class="needs"><b>Needs</b>A browser with WebGL.</div></article>
-      <article class="rc"><div class="rc-top"><span class="mono">03</span><span class="pill ok">Ready</span></div><h3>Audio overview</h3><p>Fixed on 11 Oct: the showcase vault now builds a script, and Edge voices work again on <code>edge-tts 7.2.8</code>.</p><div class="needs"><b>Needs</b>FFmpeg and internet, or <code>TTS_PROVIDER=kokoro</code> offline.</div></article>
-      <article class="rc"><div class="rc-top"><span class="mono">04</span><span class="pill ok">Ready</span></div><h3>Study artifacts</h3><p>Summaries and study sheets you can download from the Artifacts page.</p><div class="needs"><b>Needs</b>One ready source.</div></article>
+      <article class="rc"><div class="rc-top"><span class="mono">03</span><span class="pill ok">Ready</span></div><h3>Audio overview</h3><p>Fixed on 11 Oct: the showcase vault now builds a script, and Edge voices need <code>edge-tts 7.4.3</code> or newer.</p><div class="needs"><b>Needs</b>FFmpeg and internet, or <code>TTS_PROVIDER=kokoro</code> offline.</div></article>
+      <article class="rc"><div class="rc-top"><span class="mono">04</span><span class="pill ok">Ready</span></div><h3>Study artifacts</h3><p>Summaries and study sheets you can download from the Artifacts page.</p><div class="needs"><b>Needs</b>One ready source, plus an AI provider key and model name.</div></article>
       <article class="rc"><div class="rc-top"><span class="mono">05</span><span class="pill ok">Ready</span></div><h3>Showcase vault</h3><p>A palace that works with no setup. It switches to real retrieval as soon as you add your own source.</p><div class="needs"><b>Needs</b>Nothing. Created on first start.</div></article>
       <article class="rc"><div class="rc-top"><span class="mono">06</span><span class="pill part">Partial</span></div><h3>Room labels and images</h3><p>Rooms get names and mnemonic pictures from a provider, or plain labels without one.</p><div class="needs"><b>Needs</b><code>PALACE_LABEL_PROVIDER</code>, <code>PALACE_IMAGE_PROVIDER</code></div></article>
       <article class="rc"><div class="rc-top"><span class="mono">07</span><span class="pill part">Partial</span></div><h3>Room videos</h3><p>The showcase ships ready-made briefings. New rooms need a video provider.</p><div class="needs"><b>Needs</b><code>ROOM_VIDEO_PROVIDER</code> and FFmpeg.</div></article>
@@ -308,7 +308,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
     </div>
     <div class="room-panel">
       <div class="screen">
-        <div class="screen-bar"><i></i><i></i><i></i><span>GET /vaults/1/palace · room 2</span></div>
+        <div class="screen-bar"><i></i><i></i><i></i><span>GET /vaults/1/3d-layout · room 2</span></div>
         <dl class="fields">
           <dt><span class="mark">1</span>name</dt><dd>Hybrid Retrieval Gallery</dd>
           <dt><span class="mark">2</span>page_index</dt><dd>Grounded Retrieval Blueprint.md p.1, p.2 · Spatial Memory Principles.md p.1 · Multimodal Knowledge Studio.md p.1</dd>
@@ -340,7 +340,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
           <tbody>
             <tr><td>Sources</td><td>4 bundled Markdown excerpts</td><td>Your uploads</td></tr>
             <tr><td>Index</td><td>Not indexed; text read directly</td><td><button class="term" type="button">ChromaDB<span class="tip" role="tooltip">The local vector database. Each vault gets its own collection under backend/chroma_data.</span></button> plus BM25</td></tr>
-            <tr><td>Rooms</td><td>5 curated rooms</td><td>Clustered from your chunks</td></tr>
+            <tr><td>Rooms</td><td>6 curated rooms</td><td>Clustered from your chunks</td></tr>
             <tr><td>Chat</td><td>Fixed, cited answers</td><td>Live retrieval and generation</td></tr>
             <tr><td>Audio script</td><td>Built from the bundled excerpts</td><td>Built from the top 20 retrieved chunks</td></tr>
             <tr><td>Artifacts</td><td>Ready-made templates</td><td>Generated on request</td></tr>
@@ -348,7 +348,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
         </table>
       </div>
       <dl class="checklist">
-        <div><dt>GEMINI_API_KEY</dt><dd>Turns on written answers and scripts. Without it, everything uses <button class="term" type="button">extractive<span class="tip" role="tooltip">Picks the most relevant sentences from your sources instead of writing new ones.</span></button> text.</dd></div>
+        <div><dt>AI provider key and model</dt><dd>Required for chat and artifacts on your own sources. No model is built in. Without them, only audio scripts and room labels fall back to <button class="term" type="button">extractive<span class="tip" role="tooltip">Picks the most relevant sentences from your sources instead of writing new ones.</span></button> text.</dd></div>
         <div><dt>TTS_PROVIDER</dt><dd><code>edge</code> needs internet. <code>kokoro</code> runs offline after setup.</dd></div>
         <div><dt>AUDIO_SCRIPT_PROVIDER</dt><dd><code>auto</code>, <code>gemini</code> or <code>local</code>.</dd></div>
         <div><dt>TORCH_DEVICE</dt><dd>Where embeddings run: CPU or a GPU.</dd></div>
@@ -388,6 +388,9 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
     { name: "Reflection & Recall", x: 420, y: 200, w: 300, h: 130, src: "Spatial Memory Principles.md",
       pages: ["Spatial Memory p.1", "Retrieval Blueprint p.2", "Multimodal Studio p.2", "Immersive Interaction p.1"],
       note: "Revisit each room to test what you remember against the source." },
+    { name: "Synthesis Observatory", x: 40,  y: 345, w: 680, h: 90, src: "Multimodal Knowledge Studio.md",
+      pages: ["Multimodal Studio p.1", "Retrieval Blueprint p.1", "Spatial Memory p.2", "Immersive Interaction p.2"],
+      note: "Spatial cues, retrieved evidence and study artifacts become one practice loop." },
   ];
   const srcColor = {
     "Spatial Memory Principles.md": "var(--green)",
@@ -408,7 +411,7 @@ footer { font-size: .78rem; color: var(--muted); border-top: 1px solid var(--lin
   };
 
   // Atrium and corridor, drawn once.
-  el("rect", { x: 20, y: 10, width: 720, height: 340, rx: 18, fill: "var(--sand)", stroke: "var(--line)" }, svg);
+  el("rect", { x: 20, y: 10, width: 720, height: 435, rx: 18, fill: "var(--sand)", stroke: "var(--line)" }, svg);
   el("rect", { x: 40, y: 172, width: 680, height: 18, rx: 4, fill: "var(--cream)", stroke: "var(--line-soft)" }, svg);
   el("rect", { x: 350, y: 200, width: 60, height: 130, rx: 6, fill: "var(--cream)", stroke: "var(--line-soft)" }, svg);
   const entry = el("text", { x: 380, y: 270, "text-anchor": "middle", "font-size": 11, "font-family": "DM Mono, monospace", fill: "var(--muted)", transform: "rotate(-90 380 270)" }, svg);

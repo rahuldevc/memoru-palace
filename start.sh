@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 if [ ! -x ".venv/bin/python" ] || [ ! -d "frontend/node_modules/next" ] \
   || ! .venv/bin/python -c "import docx, pptx, reportlab" >/dev/null 2>&1; then
-  ./setup.sh
+  sh ./setup.sh
 fi
 
 npm --prefix frontend run dev &

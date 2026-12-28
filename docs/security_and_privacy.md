@@ -21,9 +21,9 @@ External services:
 - YouTube/yt-dlp accesses the supplied video URL.
 - Room mnemonic images are generated locally by default (`PALACE_IMAGE_PROVIDER=local`); nothing derived from sources leaves the machine.
 - Setting `PALACE_IMAGE_PROVIDER=pollinations` opts in to a third-party image generator, which then receives topic-image prompts written from your source material (short room names and keywords, not full chunks).
+- The browser downloads font data for the 3D room labels from `cdn.jsdelivr.net`. No source content is sent. Offline, the 3D view works without those labels.
 - With the default TTS provider (`edge`), audio overview lines are sent to Microsoft Edge TTS for synthesis. Set `TTS_PROVIDER=kokoro` to synthesize locally.
 - Selecting any AI provider sends retrieved source chunks to that provider for grounded answers, artifacts, and audio scripts.
-- The browser loads Three.js from jsDelivr for the 3D view.
 
 Do not use sensitive sources without understanding these external data flows.
 
@@ -31,17 +31,19 @@ Do not use sensitive sources without understanding these external data flows.
 
 There is no authentication or authorization in v1. Anyone who can reach the server can list vaults, upload/delete documents, read generated history, start model jobs, and modify the local Settings page. Keep the application bound to localhost unless authentication is added.
 
-Safe default:
+The backend binds to `127.0.0.1` by default:
 
 ```bash
 python run.py --host 127.0.0.1
 ```
 
+The Next.js server started by `start.bat` and `start.sh` listens on all network interfaces and proxies `/api` to the backend. Block port 3000 with a firewall on untrusted networks, or start the frontend yourself with `npm --prefix frontend run dev -- -H 127.0.0.1`.
+
 Do not expose `0.0.0.0`, a public tunnel, or a public cloud endpoint without adding authentication and access control.
 
 ## Secrets
 
-- Store `GEMINI_API_KEY` only in `.env` or a secret manager.
+- Store provider API keys only in `.env` or a secret manager.
 - `.env` is excluded from source control.
 - Never place the key in frontend JavaScript.
 - Rotate a key immediately if it appears in logs, commits, screenshots, or shared archives.
@@ -70,11 +72,11 @@ The API accepts only HTTP(S) URLs whose host is YouTube, youtu.be, or youtube-no
 
 ## HTML and model output
 
-The frontend escapes source- and model-controlled text. Its Markdown renderer starts from escaped text and supports a small safe subset. Do not replace it with raw `innerHTML` from Gemini output.
+The frontend escapes source- and model-controlled text. Artifact Markdown is rendered with `react-markdown`, which does not render raw HTML. Do not enable raw HTML or inject model output with `innerHTML`.
 
 ## Grounded versus general AI
 
-The chat toggle can deliberately disable source grounding. In **General AI** mode, Gemini may use model knowledge and responses do not carry palace citations. This mode is visually labelled but should not be used when traceability is required.
+The chat toggle can deliberately disable source grounding. In **General AI** mode, the selected model may use model knowledge and responses do not carry palace citations. This mode is visually labelled but should not be used when traceability is required.
 
 ## Citation safety
 
@@ -82,9 +84,8 @@ Citation validation is a grounding and integrity control, not proof that a sourc
 
 ## CORS
 
-The example configuration includes local preview origins and `null` for convenience. For anything beyond local development:
+The example configuration includes local preview origins for convenience. `null` and `*` are rejected. For anything beyond local development:
 
-- Remove `null`.
 - Remove unused localhost ports.
 - Allow only the deployed frontend origin.
 - Use HTTPS.
@@ -121,7 +122,7 @@ Document parsers, yt-dlp, ffmpeg, Tesseract, ML frameworks, and browser code hav
 
 Before ingesting a source, ask:
 
-1. Is upload to Gemini permitted for retrieved excerpts?
+1. Is upload to the selected AI provider permitted for retrieved excerpts?
 2. Is sending script text to edge-tts permitted?
 3. Does the YouTube content permit local processing?
 4. Is the local machine and backup location trusted?

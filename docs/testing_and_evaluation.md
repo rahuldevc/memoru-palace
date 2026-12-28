@@ -18,7 +18,7 @@ npm --prefix frontend run lint
 npm --prefix frontend run build
 ```
 
-The current suite contains 64 automated tests covering ingestion, retrieval, providers, App Router contracts, audio, settings, deployment, and 3D palace clustering.
+The suite covers ingestion, retrieval, providers, App Router contracts, audio, settings, deployment, and 3D palace clustering.
 
 ## Test groups
 
@@ -60,7 +60,7 @@ Each item has `question`, `ground_truth_answer`, `source_doc`, and `source_page`
 
 ## Retrieval-only evaluation
 
-No Gemini key is required:
+No API key is required:
 
 ```bash
 .venv/bin/python backend/scripts/evaluate_rag.py --retrieval-only
@@ -75,13 +75,14 @@ The verified fixture result is:
 }
 ```
 
-Retrieval hit rate checks whether the expected source and page appear in top five; it does not judge generated answer quality.
+Retrieval hit rate checks whether the expected source and page appear in the top 12; it does not judge generated answer quality.
 
 ## Full RAGAS evaluation
 
-Configure `GEMINI_API_KEY`, then run:
+Full evaluation needs extra packages that the normal setup does not install, and it always uses Gemini. Configure `GEMINI_API_KEY` and `GEMINI_MODEL`, then run:
 
 ```bash
+.venv/bin/python -m pip install -r backend/requirements-eval.txt
 .venv/bin/python backend/scripts/evaluate_rag.py
 ```
 
@@ -118,12 +119,12 @@ Treat model load separately from per-request embedding time.
 
 External services are replaced by deterministic doubles where required:
 
-- Gemini generation and rate limits
+- AI provider generation and rate limits
 - YouTube transcription
 - edge-tts synthesis
 - MP3 stitching contract
 
-This makes CI deterministic. Before release, also perform target-machine smoke tests with a valid API key, internet, Tesseract, ffmpeg, one YouTube URL, and one real audio generation.
+This makes CI deterministic. Before release, also perform target-machine smoke tests with a valid API key and model name, internet, Tesseract, ffmpeg, one YouTube URL, and one real audio generation.
 
 ## Adding tests
 

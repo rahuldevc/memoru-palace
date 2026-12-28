@@ -9,6 +9,7 @@ backend/data/memory_palace.db   SQLite metadata and history
 backend/chroma_data/            vector collections
 backend/uploads/                uploaded source files
 backend/static/audio/           generated MP3 files
+backend/static/video/           generated room video briefings
 logs/memory_palace.log          timestamped operational history
 ```
 
@@ -36,7 +37,7 @@ A SQLite-only restore can list documents without restoring their retrievable chu
 
 1. Stop FastAPI.
 2. Confirm no ingestion, YouTube, artifact, or audio job is running.
-3. Copy SQLite, Chroma, uploads, and audio as one versioned set.
+3. Copy SQLite, Chroma, uploads, audio, and video as one versioned set.
 4. Restart FastAPI.
 
 Example:
@@ -47,6 +48,7 @@ cp -a backend/data backups/2026-07-29/
 cp -a backend/chroma_data backups/2026-07-29/
 cp -a backend/uploads backups/2026-07-29/
 cp -a backend/static/audio backups/2026-07-29/audio
+cp -a backend/static/video backups/2026-07-29/video   # exists only after a room video was generated
 cp -a logs backups/2026-07-29/
 ```
 
@@ -67,11 +69,13 @@ Do not merge unrelated SQLite and Chroma snapshots.
 
 Deleting a document through the API removes:
 
-- Its Chroma chunks by filename
+- Its Chroma chunks
 - Its SQLite row
 - Its local upload directory
 
 Artifact and chat history are not rewritten because they are historical generated outputs. Existing text may continue to mention a deleted source.
+
+Deleting a palace removes its sources, indexed chunks, uploads, chat history, artifacts, audio jobs and MP3 files, and 3D rooms. Room video files stay in `backend/static/video`.
 
 Deleting files manually is not supported. It can create mismatched records.
 
@@ -83,7 +87,7 @@ Create or refresh the bundled demonstration vault with:
 .venv/bin/python backend/scripts/seed_demo.py
 ```
 
-The script is idempotent by source filename. The emergency response cache is stored separately in `demo/mock_responses.json` and is enabled only through configuration.
+The script skips sources that are already `ready` and re-adds any that an earlier run left unfinished or failed. The emergency response cache is stored separately in `demo/mock_responses.json` and is enabled only through configuration.
 
 ## Resetting local development data
 
@@ -91,7 +95,7 @@ Stop FastAPI and archive anything important first. Then remove runtime data:
 
 ```bash
 rm -f backend/data/memory_palace.db*
-rm -rf backend/chroma_data/* backend/uploads/* backend/static/audio/*
+rm -rf backend/chroma_data/* backend/uploads/* backend/static/audio/* backend/static/video/*
 touch backend/chroma_data/.gitkeep backend/static/audio/.gitkeep
 ```
 

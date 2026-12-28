@@ -13,19 +13,36 @@ Next.js runs on port 3000 and FastAPI on port 8000. Use `start.bat` on Windows.
 
 ## LAN demonstration
 
-Configure Next.js and FastAPI to bind to `0.0.0.0`, then open `http://IP:3000`. Permit ports 3000 and 8000 only on the trusted network. v1 has no authentication.
+Only port 3000 needs to be reachable: the browser calls the API through the Next.js `/api` proxy, and FastAPI can stay on `127.0.0.1`. Start the backend with `run.py`, then serve a production build of the frontend:
+
+```bash
+npm --prefix frontend run build
+npm --prefix frontend run start
+```
+
+Open `http://IP:3000`. Permit port 3000 only on the trusted network. v1 has no authentication.
 
 ## Tunnel demonstration
 
-A tunnel such as ngrok can forward port 8000, but v1 has no authentication. Use a temporary tunnel, do not upload sensitive documents, and terminate it immediately after the demo.
+A tunnel such as ngrok can forward port 3000 (for example `ngrok http 3000`), which serves the UI and proxies the API. v1 has no authentication. Use a temporary tunnel, do not upload sensitive documents, and terminate it immediately after the demo.
 
 ## Docker
 
-Build and run the separate Next.js and FastAPI services:
+Compose reads the repository-root `.env` and stops if it is missing. On a fresh clone, create it first:
+
+```bash
+cp .env.example .env
+```
+
+On Windows use `copy .env.example .env`. Then build and run the separate Next.js and FastAPI services:
 
 ```bash
 docker compose up --build
 ```
+
+Compose publishes ports 3000 and 8000 on `127.0.0.1` only. For a LAN demonstration with Docker, change the frontend mapping in `docker-compose.yml` from `127.0.0.1:3000:3000` to `3000:3000`, on a trusted network only.
+
+Settings saved in the UI are written to `/app/data/settings.env` on the data volume. At startup they override values from `.env`, except the data and log paths.
 
 Open <http://localhost:3000>. `Dockerfile.frontend` builds the App Router application, while `Dockerfile.backend` installs CPU PyTorch, Tesseract, and ffmpeg. For GPU Whisper, use an NVIDIA CUDA backend image and test separately.
 
@@ -38,6 +55,7 @@ Do not deploy with ephemeral storage unless data loss is acceptable. Persist:
 /app/chroma_data
 /app/uploads
 /app/backend/static/audio
+/app/backend/static/video
 /app/logs
 ```
 
@@ -47,7 +65,7 @@ SQLite and Chroma must be backed up together while the application is stopped.
 
 Use absolute container paths as provided by the Dockerfile. Inject secrets through environment variables or a secret manager; do not copy a populated `.env` into the image.
 
-Minimum live-chat configuration:
+Minimum live-chat configuration (type a model ID your key can use; no model is built in):
 
 ```dotenv
 GEMINI_API_KEY=...
@@ -86,7 +104,7 @@ Use:
 curl http://localhost:8000/health
 ```
 
-A successful health check confirms FastAPI is responding; it does not call Gemini, Chroma, Tesseract, edge-tts, or YouTube. Run feature-specific smoke tests before a demo.
+A successful health check confirms FastAPI is responding; it does not call the AI provider, Chroma, Tesseract, edge-tts, or YouTube. Run feature-specific smoke tests before a demo.
 
 ## Release checklist
 

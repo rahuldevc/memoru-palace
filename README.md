@@ -58,7 +58,7 @@ python3.11 setup_venv.py --cpu
 
 Open <http://localhost:3000>. FastAPI remains available at <http://localhost:8000/docs>.
 
-The setup creates `.venv`, installs project dependencies, and creates `.env` from `.env.example`. Configure an AI provider from the gear icon in the application or edit `.env` directly.
+The setup creates `.venv`, installs project dependencies, and creates `.env` from `.env.example`. Configure an AI provider from the gear icon in the application or edit `.env` directly. Enter both an API key and a model name: no model is built in.
 
 Optional local Kokoro voice setup on Windows:
 

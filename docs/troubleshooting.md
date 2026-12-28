@@ -48,11 +48,30 @@ python3.11 setup_venv.py --recreate
 
 ### Port 8000 is already in use
 
-```bash
-python run.py --port 8001
+`start.bat` and `start.sh` expect the backend on port 8000. The frontend proxies to the address in `BACKEND_URL` (default `http://127.0.0.1:8000`), so to use another port start the two services yourself. Stop any frontend that is already running first.
+
+Windows, in two Command Prompt windows from the repository root:
+
+```bat
+.venv\Scripts\python.exe run.py --port 8001
 ```
 
-Then open <http://localhost:8001>.
+```bat
+set BACKEND_URL=http://127.0.0.1:8001
+npm --prefix frontend run dev
+```
+
+Linux/macOS:
+
+```bash
+.venv/bin/python run.py --port 8001
+```
+
+```bash
+BACKEND_URL=http://127.0.0.1:8001 npm --prefix frontend run dev
+```
+
+Then open <http://localhost:3000>.
 
 ## Next.js page does not load
 
@@ -80,11 +99,11 @@ Expected:
 
 If it fails, inspect the terminal that runs `run.py`. A startup model download may still be in progress. Set `PRELOAD_EMBEDDING_MODEL=false` for a faster diagnostic startup.
 
-## Gemini problems
+## AI provider problems
 
-### `GEMINI_API_KEY is not configured`
+### `..._API_KEY is not configured` or `Enter a model name for ... in Settings.`
 
-Add the key to repository-root `.env`, then restart.
+Open **Settings**, select the provider, and enter both its API key and a model name. Settings apply without a restart. If you edit `.env` by hand instead, restart FastAPI.
 
 ### HTTP 429 / quota exceeded
 
@@ -104,7 +123,7 @@ Check that:
 1. At least one document is `ready`.
 2. The answer really exists in the source.
 3. Retrieval returns the expected filename/page.
-4. Gemini emitted exact `[filename, p.N]` citations.
+4. The model emitted exact `[filename, p.N]` citations.
 5. No fabricated citation was mixed with valid citations.
 
 The strict validator intentionally rejects partially unresolved answers.
@@ -149,7 +168,7 @@ OCR is CPU intensive. Try a smaller document, lower page count, or wait longer. 
 
 ### PDF produces no chunks
 
-The document may contain image text that Tesseract cannot read, encrypted content, or empty pages. Test the file with the Week 1 verification script.
+The document may contain image text that Tesseract cannot read, encrypted content, or empty pages. Check the source's error message in the sidebar and `logs/memory_palace.log`.
 
 ## YouTube and Whisper problems
 
@@ -214,7 +233,7 @@ Install eSpeak NG for Windows, then run:
 setup_kokoro.bat
 ```
 
-Restart Memory Palace and open Settings → Audio. Choose `Kokoro-82M (local)`. To generate audio without Gemini, also select `Local extractive (no API key)` for the dialogue script. Kokoro is a TTS model and cannot replace the LLM used by chat or artifacts.
+Restart Memory Palace and open Settings → Audio. Choose `Kokoro-82M (local)`. To generate audio without an AI provider, also select `Local extractive (no API key)` for the dialogue script. Kokoro is a TTS model and cannot replace the LLM used by chat or artifacts.
 
 ### Audio job or source interrupted by a restart
 
@@ -245,7 +264,7 @@ The showcase is created once. Deleting the vault or its demo sources is permanen
 
 ### Data appears in an unexpected directory
 
-Always launch with `python run.py`. It sets the working directory to the repository root. Confirm path values in `.env` start with `./backend/`.
+Relative paths in `.env` are resolved against the repository root, wherever the server is started from. Check the path values in `.env` and in Settings; the defaults start with `./backend/`.
 
 ## Run diagnostics
 
