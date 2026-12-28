@@ -26,7 +26,7 @@ rank-bm25==0.2.2
 google-generativeai==0.7.0
 
 # Audio
-edge-tts==7.2.8
+edge-tts==7.4.3
 pydub==0.25.1
 
 # YouTube

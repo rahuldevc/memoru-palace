@@ -76,7 +76,7 @@ class DialogueScriptGenerator:
             self.retriever.retrieve,
             vault_id,
             SCRIPT_RETRIEVAL_QUERY,
-            top_k=20,
+            top_k=50,
         )
         if not chunks:
             # Showcase sources are bundled excerpts, never indexed, so retrieval is empty.
@@ -340,6 +340,12 @@ async def synthesize_dialogue(
         await asyncio.to_thread(stitch_audio, chunk_paths, destination, pause_ms)
     except Exception as exc:
         destination.unlink(missing_ok=True)
+        if provider == "edge" and getattr(exc, "status", None) == 403:
+            # The raw message is a long websocket URL that does not help the user.
+            raise AudioGenerationError(
+                "The online voice service refused the request (403). Update edge-tts, "
+                "or choose Kokoro as the TTS provider in Settings."
+            ) from exc
         raise AudioGenerationError(f"Audio synthesis failed: {exc}") from exc
     finally:
         await _cleanup_temp_audio(temp_dir)
