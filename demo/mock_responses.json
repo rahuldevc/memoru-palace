@@ -1,0 +1,36 @@
+{
+  "What does ACID stand for?": {
+    "answer": "ACID stands for atomicity, consistency, isolation, and durability. [databases.md, p.1]",
+    "citations": [
+      {
+        "filename": "databases.md",
+        "page_num": 1,
+        "chunk_text": "ACID stands for atomicity, consistency, isolation, and durability."
+      }
+    ]
+  },
+  "What is the time complexity of binary search?": {
+    "answer": "Binary search has O(log n) worst-case time complexity. [algorithms.md, p.1]",
+    "citations": [
+      {
+        "filename": "algorithms.md",
+        "page_num": 1,
+        "chunk_text": "Binary search requires sorted input and has O(log n) worst-case time complexity."
+      }
+    ]
+  },
+  "How does hybrid retrieval combine BM25 and vector search?": {
+    "answer": "Memory Palace fuses normalized BM25 and vector similarity with weights of 0.4 and 0.6 respectively. [rag_systems.md, p.1]",
+    "citations": [
+      {
+        "filename": "rag_systems.md",
+        "page_num": 1,
+        "chunk_text": "Chat retrieval fuses normalized BM25 with vector similarity using weights of 0.4 and 0.6 respectively."
+      }
+    ]
+  },
+  "What is the capital of France?": {
+    "answer": "Not found in source documents.",
+    "citations": []
+  }
+}

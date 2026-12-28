@@ -1,0 +1,98 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.env.tmp
+.codex/
+.aws/
+.npmrc
+*.key
+*.p12
+*.pfx
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+.mypy_cache/
+.tox/
+*.egg-info/
+.cache/
+build/
+dist/
+
+# Runtime logs
+logs/*
+*.log
+*.log.*
+!logs/.gitkeep
+
+# Runtime data
+backend/data/*
+!backend/data/.gitkeep
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+backend/chroma_data/*
+!backend/chroma_data/.gitkeep
+backend/static/audio/*
+!backend/static/audio/.gitkeep
+uploads/
+backups/
+exports/
+*.bak
+*.tmp
+
+# Local project copy, reports and slide decks
+/memory-palace/
+/presentation/
+/IEEE_Paper_Memory_Palace.*
+
+# Local model weights and archives
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.ckpt
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# Frontend
+node_modules/
+.next/
+frontend/out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+.turbo/
+coverage/
+
+# Generated media. The bundled showcase art and video under
+# backend/static/showcase/ are source assets the demo cannot run without, so they
+# are deliberately re-included below.
+*.mp3
+*.wav
+*.mp4
+*.webm
+!backend/static/showcase/**/*.webm
+!backend/static/showcase/**/*.mp4
+!backend/static/showcase/**/*.mp3
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/

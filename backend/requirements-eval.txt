@@ -1,0 +1,10 @@
+# RAG evaluation harness for backend/scripts/evaluate_rag.py.
+#
+# Kept out of requirements.txt: these pull the LangChain and HuggingFace datasets
+# stack, which normal application use never imports, and they materially increase
+# install size and version-conflict surface for every user.
+-r requirements.txt
+ragas==0.1.14
+datasets==2.20.0
+langchain-google-genai==1.0.10
+langchain-community==0.2.10

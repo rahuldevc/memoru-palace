@@ -1,0 +1,182 @@
+[
+  {
+    "question": "What prerequisite must hold before binary search can be used?",
+    "ground_truth_answer": "Binary search requires the collection to be sorted.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "What is the worst-case time complexity of binary search?",
+    "ground_truth_answer": "Binary search has O(log n) worst-case time complexity.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "How much auxiliary space does iterative binary search use?",
+    "ground_truth_answer": "An iterative binary search uses O(1) auxiliary space.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "Is merge sort stable and what auxiliary space does it normally require?",
+    "ground_truth_answer": "Merge sort is stable and normally requires O(n) auxiliary space.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "When does quicksort reach its worst-case running time?",
+    "ground_truth_answer": "Consistently unbalanced partitions make quicksort take O(n²) time.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "Which data structure does breadth-first search use?",
+    "ground_truth_answer": "Breadth-first search uses a queue.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "What shortest-path guarantee does breadth-first search provide?",
+    "ground_truth_answer": "It finds shortest paths measured by edge count in an unweighted graph.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "What restriction does Dijkstra's algorithm place on edge weights?",
+    "ground_truth_answer": "Dijkstra's algorithm requires all edge weights to be non-negative.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "How do memoization and tabulation differ?",
+    "ground_truth_answer": "Memoization is top-down and caches recursive results, while tabulation is bottom-up and fills a table iteratively.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "Name two methods for handling hash-table collisions.",
+    "ground_truth_answer": "Collisions can be handled using separate chaining or open addressing.",
+    "source_doc": "algorithms.md",
+    "source_page": 1
+  },
+  {
+    "question": "What does ACID stand for?",
+    "ground_truth_answer": "ACID stands for atomicity, consistency, isolation, and durability.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What does transaction atomicity guarantee?",
+    "ground_truth_answer": "Atomicity guarantees that all transaction operations commit or none do.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "Which isolation level prevents dirty reads?",
+    "ground_truth_answer": "Read committed prevents dirty reads.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What does serializable isolation make concurrent transactions resemble?",
+    "ground_truth_answer": "It makes concurrent transactions behave as if they were executed serially.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "Which query patterns are supported by a B-tree index?",
+    "ground_truth_answer": "A B-tree supports equality lookups, range queries, and ordered scans.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What is the write-related cost of adding an index?",
+    "ground_truth_answer": "An index adds storage use and write-maintenance cost.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What does third normal form remove?",
+    "ground_truth_answer": "Third normal form removes transitive dependencies on non-key attributes.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "How does a left outer join handle left rows without a right-side match?",
+    "ground_truth_answer": "It returns every left row and uses nulls where no right-side match exists.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What ordering rule is required by write-ahead logging?",
+    "ground_truth_answer": "The log record must be written before the changed data page.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "How do replication and sharding differ?",
+    "ground_truth_answer": "Replication keeps copies on multiple nodes, while sharding partitions different data subsets across nodes.",
+    "source_doc": "databases.md",
+    "source_page": 1
+  },
+  {
+    "question": "What are the two main stages of retrieval-augmented generation?",
+    "ground_truth_answer": "It retrieves relevant source chunks and then supplies them as context to a language model.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "What is the benefit and cost of chunk overlap?",
+    "ground_truth_answer": "Overlap preserves context across boundaries, but excessive overlap creates redundant results and increases storage.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "Why must filename and page metadata remain attached to chunks?",
+    "ground_truth_answer": "The metadata is required to provide traceable citations in generated answers.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "How do dense retrieval and BM25 differ?",
+    "ground_truth_answer": "Dense retrieval uses embedding similarity, while BM25 is a sparse keyword method.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "Why combine dense and sparse retrieval?",
+    "ground_truth_answer": "Hybrid retrieval handles semantic paraphrases as well as exact terminology.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "What trade-off is introduced by increasing retrieval top-k?",
+    "ground_truth_answer": "A larger top-k can retrieve more supporting evidence, but irrelevant context can reduce context precision.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "What does RAG faithfulness measure?",
+    "ground_truth_answer": "Faithfulness measures whether answer claims are supported by the supplied context.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "How many dimensions do all-MiniLM-L6-v2 embeddings have?",
+    "ground_truth_answer": "The model produces 384-dimensional embeddings.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "What hybrid retrieval weights does Memory Palace use?",
+    "ground_truth_answer": "It uses a BM25 weight of 0.4 and a vector-similarity weight of 0.6.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  },
+  {
+    "question": "What exact response is required when retrieved context lacks the answer?",
+    "ground_truth_answer": "The required response is: Not found in source documents.",
+    "source_doc": "rag_systems.md",
+    "source_page": 1
+  }
+]
